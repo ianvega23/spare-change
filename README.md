@@ -96,8 +96,8 @@ Week  3: +$13.19 round-ups, pot $7.43
 | `spare/core/invest.py` | One run of the money path: reconcile, fetch, round up, check, split, validate, order, record |
 | `spare/core/broker_alpaca.py` | Alpaca Trading API over stdlib HTTP: cash, clock, assets, notional orders, order list; paper unless explicitly unlocked |
 | `spare/setup.py` | `spare setup`: config, GitHub environments and secrets through `gh` |
-| `spare/core/bank_plaid.py` | Plaid: your checking account's posted purchases and re-link alerts; `bank_teller.py` does the same over Teller's mutual TLS |
-| `spare/enroll_plaid.py`, `spare/enroll.py` | `spare enroll`: link your bank on `127.0.0.1` through Plaid Link (default) or Teller Connect |
+| `spare/core/bank_plaid.py` | Plaid: your checking account's posted purchases and re-link alerts |
+| `spare/enroll_plaid.py`, `spare/localserver.py` | `spare enroll`: link your bank on `127.0.0.1` through Plaid Link |
 | `spare/core/state.py` | Files on the `state` branch: ledger, approved targets, pause flag, outbox for the bot |
 | `spare/jobs.py` | `invest`, `status` and `doctor` commands |
 | `spare/core/proposals.py` | Big changes: proposals with HMAC-signed Approve/Skip buttons, 7-day expiry, guard re-check on approve |
@@ -125,25 +125,16 @@ python -m spare bank-check   # read-only: the last 14 days, each marked purchase
 The read-only access token is saved to `plaid/token.txt` (git-ignored). Step-by-step help is in
 [docs/SETUP.md](docs/SETUP.md).
 
-## Link your bank (Teller, existing accounts only)
+## Check your bank link
 
-Plaid is the default and the only option for new users: Teller no longer has a public sign-up
-page (see [ADR 0005](docs/adr/0005-plaid-default-bank.md)). The Teller code stays for people who
-already have a Teller developer account:
-
-1. Note your application id and put your client certificate and key in a `teller/` folder (it's
-   git-ignored, so they stay out of the repo).
-2. `python -m spare enroll --app-id app_...` opens Teller Connect on `127.0.0.1` and saves the
-   read-only access token to `teller/token.txt`.
-3. Check that purchases are read correctly:
+After `spare enroll`, check that purchases are read correctly:
 
 ```bash
-export TELLER_ACCESS_TOKEN=$(cat teller/token.txt) TELLER_CERT=teller/certificate.pem TELLER_KEY=teller/private_key.pem
-python -m spare bank-check   # read-only: your accounts and the last 14 days, each marked purchase or money in
+python -m spare bank-check   # read-only: the last 14 days, each marked purchase or money in
 ```
 
 If a password change or MFA breaks the link, the weekly job keeps the pot and alerts you to run
-`spare enroll --relink <enrollment id>`.
+`spare enroll --relink`.
 
 ## Check your Alpaca paper account
 
@@ -300,7 +291,7 @@ hold your ledger and holdings.
 |---|---|---|
 | 1 | Money engine, ledger, guardrails, demo (no network) | done |
 | 2 | Alpaca adapter (paper) | done |
-| 3 | Bank adapter and enrollment (Plaid by default; Teller for existing accounts) | done |
+| 3 | Bank adapter and enrollment (Plaid; the Teller adapter was later removed) | done |
 | 4 | `invest` workflow and state branch | done |
 | 5 | Telegram bot and onboarding | done |
 | 6 | AI allocator and model-agnostic LLM adapter | done |

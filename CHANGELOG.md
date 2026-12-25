@@ -11,8 +11,8 @@ The first release: everything in `docs/PLAN.md` phases 1 to 10. Defaults are dry
 - Broker: Alpaca (paper and live). The Public.com adapter was removed; a config with
   `broker = "public"` now stops with a clear message.
 - Banks: Plaid by default (`spare enroll` opens Plaid Link on `127.0.0.1`; the free Trial plan
-  covers Chase). Teller over mutual TLS stays for existing Teller accounts, since Teller no longer
-  has a public sign-up (ADR 0005).
+  covers Chase). The Teller adapter was removed (Teller no longer has a public sign-up: ADR 0005); a
+  config with `bank = "teller"` now stops with a clear message.
 - GitHub Actions jobs `invest`, `brain` and `bot`, each with its own environment and keys, sharing a
   `state` branch.
 - Telegram bot: onboarding, signed Approve/Skip proposals, `/status`, `/pause`, `/resume`, Sunday update.

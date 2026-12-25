@@ -111,9 +111,9 @@ class InvestJobTests(StateCase):
         self.assertEqual(self.state.ledger().events, [])
 
     def test_forced_failure_exits_non_zero_and_alerts(self):
-        self.assertEqual(self.run_invest(bank=Bank(fail=BankError("Teller is down"))), 1)
+        self.assertEqual(self.run_invest(bank=Bank(fail=BankError("Plaid is down"))), 1)
         self.assertFalse(self.state.last_run()["ok"])
-        self.assertIn("Teller is down", self.state.outbox()[-1]["text"])
+        self.assertIn("Plaid is down", self.state.outbox()[-1]["text"])
 
     def test_invalid_config_exits_non_zero(self):
         self.write("config.toml", "multiplier = 9\n")

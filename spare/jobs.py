@@ -13,8 +13,7 @@ from .core import shadow
 from .core.state import State, StateError
 
 STALE_RUN_DAYS = 3
-SECRET_NAMES = {"teller": ("TELLER_ACCESS_TOKEN", "TELLER_CERT", "TELLER_KEY"),
-                "plaid": ("PLAID_CLIENT_ID", "PLAID_SECRET", "PLAID_ACCESS_TOKEN"),
+SECRET_NAMES = {"plaid": ("PLAID_CLIENT_ID", "PLAID_SECRET", "PLAID_ACCESS_TOKEN"),
                 "alpaca": ("APCA_API_KEY_ID", "APCA_API_SECRET_KEY")}
 EXIT_OK, EXIT_FAILED = 0, 1
 
@@ -150,8 +149,6 @@ def doctor(state_dir: str, today: date | None = None, environ=None, out=print) -
 
     for group in (cfg.bank, cfg.broker):
         names = SECRET_NAMES[group]
-        if group == "teller" and cfg.bank_environment == "sandbox":
-            names = names[:1]
         missing = [n for n in names if not environ.get(n)]
         (problems.append(f"secrets: {', '.join(missing)} not set") if missing
          else out(f"ok    {group} secrets present"))
