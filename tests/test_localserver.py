@@ -58,6 +58,19 @@ class LocalServerTests(unittest.TestCase):
         self.assertEqual(self.post(base, "right", b"not json"), 400)
         self.assertFalse(done.is_set())
 
+    def test_a_payload_of_the_wrong_shape_is_a_400_not_a_dropped_connection(self):
+        def save(directory, payload):
+            return payload["access_token"]  # a list or a missing key raises TypeError or KeyError
+        base, done = self.start(save)
+        self.assertEqual(self.post(base, "right", b"[1, 2]"), 400)
+        self.assertEqual(self.post(base, "right", b"{}"), 400)
+        self.assertFalse(done.is_set())
+
+    def test_a_stalled_client_times_out(self):
+        handler = localserver.make_handler("", "n", pathlib.Path("."), threading.Event(),
+                                           save=lambda d, p: d, label="Test")
+        self.assertEqual(handler.timeout, 10)
+
     def test_a_huge_declared_body_is_capped(self):
         base, _ = self.start(save=lambda d, p: self.fail("must not save"))
         self.assertEqual(self.post(base, "wrong", b"z" * (localserver.MAX_BODY + 5_000)), 403)

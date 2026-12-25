@@ -38,6 +38,8 @@ def write_private(directory: Path, token: str) -> Path:
 def make_handler(page: str, nonce: str, directory: Path, done: threading.Event, out=print,
                  *, save: Saver, label: str):
     class Handler(http.server.BaseHTTPRequestHandler):
+        timeout = 10  # a client that stalls mid-request can't hold a thread forever
+
         def log_message(self, *args):  # keep tokens and paths out of the terminal log
             pass
 
@@ -75,7 +77,7 @@ def make_handler(page: str, nonce: str, directory: Path, done: threading.Event, 
                 return self._send(403, b"forbidden")
             try:
                 path = save(directory, json.loads(body))
-            except (ValueError, json.JSONDecodeError) as e:
+            except (ValueError, KeyError, TypeError, AttributeError) as e:  # a bad payload is a 400, never a crash
                 out(f"Couldn't save the token: {html.escape(str(e))}")
                 return self._send(400, b"bad token")
             out(f"Saved your {label} access token to {path} (only you can read it).")
