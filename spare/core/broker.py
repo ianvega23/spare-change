@@ -1,4 +1,4 @@
-"""The broker interface. Alpaca (phase 2) and Public (phase 10) adapters implement it."""
+"""The broker interface. The Alpaca adapter implements it."""
 from __future__ import annotations
 
 from dataclasses import dataclass

@@ -17,7 +17,7 @@
 | When to buy | **Once a week**: the week's summed round-ups are invested on a set weekday (Monday by default), whatever the amount. |
 | Hosting | GitHub Actions, free tier, private repo. Local cron as an alternative. |
 | Bank | Chase via **Plaid** (read-only, free Trial plan). *Amended 2026-11-25:* the plan first chose Teller, but Teller no longer has a public sign-up, so Plaid is the default and Teller stays as an option for existing Teller accounts (ADR 0005). |
-| Broker | **Alpaca**. Public as the backup adapter. |
+| Broker | **Alpaca**. (Public was planned as a backup and later removed: ADR 0003.) |
 | User interface | A **Telegram bot**: onboarding, weekly updates, Approve/Skip buttons. |
 | Onboarding | The bot asks for one short sentence per category: **goals, risk, horizon**. The user types them. |
 | AI | Claude API (Ian has keys) behind a **model-agnostic adapter**. |
@@ -112,7 +112,7 @@ spare-change/
 │   │   ├── bank.py  bank_plaid.py  bank_teller.py
 │   │   ├── engine.py       # round-ups, multiplier, pot, weekly buy day, order split
 │   │   ├── guard.py        # every guardrail. Pure functions. Used by brain AND invest.
-│   │   ├── broker.py  broker_alpaca.py  broker_public.py
+│   │   ├── broker.py  broker_alpaca.py
 │   │   ├── ledger.py       # append-only JSONL, lots, reconciliation
 │   │   ├── state.py        # read/write the state branch files
 │   │   └── config.py

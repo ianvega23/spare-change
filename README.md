@@ -6,7 +6,7 @@ shares of a diversified portfolio in your own brokerage account. An AI allocator
 the goals you describe in your own words, and plain code decides whether that suggestion is allowed.
 
 It is built for developers who are comfortable with API keys and GitHub secrets. There is no
-hosted service: you run it on GitHub Actions with your own bank (via Plaid), Alpaca (or Public)
+hosted service: you run it on GitHub Actions with your own bank (via Plaid), Alpaca
 and Telegram accounts. Your private copy needs a GitHub plan with environment secrets (Pro or
 above), because each job keeps its own keys.
 
@@ -45,8 +45,7 @@ and never sees your transactions when it picks an allocation.
 - **Append-only ledger and idempotent orders.** Every round-up and buy is a line in a JSONL ledger.
   Order ids are derived from the round-ups they spend, so a retried run can't buy twice.
 - **Kill switch, dry run and paper by default.** Going live needs explicit settings plus a passed
-  two-week paper-trading checklist. Public has no paper account, so choosing it counts as live: it
-  can read in dry run, but its orders stay locked until that checklist passes.
+  two-week paper-trading checklist.
 
 **If a key leaks:**
 
@@ -54,7 +53,7 @@ and never sees your transactions when it picks an allocation.
 |---|---|---|
 | Anthropic | Someone spends your AI budget | The `ai` environment holds no bank or broker key |
 | Telegram | Someone reads your updates or sends you messages | Buttons are HMAC-signed with a separate key; the bot only answers your chat id |
-| Alpaca / Public | Someone trades in your brokerage account | Reconcile flags every order this tool didn't place, on the next run |
+| Alpaca | Someone trades in your brokerage account | Reconcile flags every order this tool didn't place, on the next run |
 | Plaid | Someone reads your transactions | Spare Change links them for transactions only and never asks for payment access |
 
 **Main is locked.** The `bot` and `brain` jobs can write to the repository so they can update the
@@ -91,12 +90,11 @@ Week  3: +$13.19 round-ups, pot $7.43
 
 | Path | What it does |
 |---|---|
-| `spare/core/engine.py` | Round-ups in integer cents, multiplier, weekly buy day, monthly cap, split with the broker's minimum per order ($1 Alpaca, $5 Public) |
+| `spare/core/engine.py` | Round-ups in integer cents, multiplier, weekly buy day, monthly cap, split with the broker's minimum per order ($1 on Alpaca) |
 | `spare/core/guard.py` | Every guardrail as a pure function: allowlist, caps, weights, small vs big change, no sells |
 | `spare/core/ledger.py` | Append-only JSONL ledger; pot, holdings and seen transactions are derived from it |
 | `spare/core/invest.py` | One run of the money path: reconcile, fetch, round up, check, split, validate, order, record |
 | `spare/core/broker_alpaca.py` | Alpaca Trading API over stdlib HTTP: cash, clock, assets, notional orders, order list; paper unless explicitly unlocked |
-| `spare/core/broker_public.py` | Public Trading API: live only, $5 minimum, orders locked until the go-live checklist passes |
 | `spare/setup.py` | `spare setup`: config, GitHub environments and secrets through `gh` |
 | `spare/core/bank_plaid.py` | Plaid: your checking account's posted purchases and re-link alerts; `bank_teller.py` does the same over Teller's mutual TLS |
 | `spare/enroll_plaid.py`, `spare/enroll.py` | `spare enroll`: link your bank on `127.0.0.1` through Plaid Link (default) or Teller Connect |
@@ -258,7 +256,7 @@ In **your private copy**, with the [GitHub CLI](https://cli.github.com) signed i
 python -m spare setup
 ```
 
-It asks for your bank (Plaid by default), broker (Alpaca or Public) and whether to use Claude, writes
+It asks for your bank (Plaid by default), and whether to use Claude, writes
 `state/config.toml` in dry run, creates the `money`, `telegram` and `ai` environments limited to
 `main`, stores each secret only in the environment of the job that reads it, and locks `main` so
 only a pull request can change it. You type secrets
@@ -274,8 +272,7 @@ In **your private copy**:
 
 1. **Settings → Environments → New environment `money`**, limited to the `main` branch. Add these secrets:
    `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ACCESS_TOKEN` (from `plaid/token.txt`),
-   `APCA_API_KEY_ID`, `APCA_API_SECRET_KEY` (paper keys), or `PUBLIC_SECRET_KEY` with
-   `broker = "public"` in your config.
+   `APCA_API_KEY_ID`, `APCA_API_SECRET_KEY` (paper keys).
 2. **Settings → Rules → Rulesets → New branch ruleset**: target the default branch, turn on
    *Restrict deletions*, *Block force pushes* and *Require a pull request before merging*, and add
    only *Repository admin* to the bypass list. This stops the `bot` and `brain` jobs from changing
@@ -310,7 +307,7 @@ hold your ledger and holdings.
 | 7 | Weekly update and merchant categorizer | done |
 | 8 | Evals: guardrail compliance, profile fit, stability, prompt injection, cost | done |
 | 9 | Two-week paper-trading run | |
-| 10 | Public.com adapter, setup wizard, docs, v0.1.0 | done |
+| 10 | Setup wizard, docs, v0.1.0 (the Public.com adapter was later removed) | done |
 
 Later: an opt-in sell mode (long-term lots only, approval for every sell, wash-sale blocking).
 

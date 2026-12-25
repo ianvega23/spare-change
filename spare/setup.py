@@ -47,7 +47,6 @@ BANK_SECRETS = {
 BROKER_SECRETS = {
     "alpaca": [Secret("APCA_API_KEY_ID", "money", "Alpaca PAPER key id (starts with PK)"),
                Secret("APCA_API_SECRET_KEY", "money", "Alpaca PAPER secret key")],
-    "public": [Secret("PUBLIC_SECRET_KEY", "money", "Public API secret key (Settings > API)")],
 }
 TELEGRAM_SECRETS = [Secret("TELEGRAM_BOT_TOKEN", "telegram", "Telegram bot token from @BotFather"),
                     Secret("TELEGRAM_CHAT_ID", "telegram", "Your Telegram chat id (`spare telegram-chat-id`)"),
@@ -220,10 +219,7 @@ def run(state_dir: str, *, ask: Ask = input, ask_secret: Ask = getpass.getpass,
     out(f"Repository: {gh.repo} (private)\n")
 
     bank = choose(ask, "Bank link", ("plaid", "teller"), "plaid")
-    broker = choose(ask, "Broker", ("alpaca", "public"), "alpaca")
-    if broker == "public":
-        out("  Public has no paper account, so every Public order is real money. You'll run dry for two\n"
-            "  weeks first, and orders stay locked until the go-live checklist passes.")
+    broker = "alpaca"  # the only supported broker
     ai = yes(ask, "Use Claude for the weekly allocation review and summary (about $0.05 a week)?", True)
     choices = {"bank": bank, "broker": broker}
     if not ai:

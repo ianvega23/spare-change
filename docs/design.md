@@ -35,7 +35,7 @@ to pass the guard and, if it's a big change, your signed Approve in Telegram.
    ledger missed, give back money for orders that died unfilled, flag any order we didn't place.
 2. **Fetch** posted purchases from the bank and append one round-up per new transaction.
 3. On the **buy day**, once a week, take the whole pot, clamped to the monthly cap. Under the
-   broker's minimum ($1 Alpaca, $5 Public) it carries over.
+   broker's minimum ($1 on Alpaca) it carries over.
 4. **Validate** the approved targets again, check each symbol is tradable and fractionable, check cash.
 5. **Split** the buy toward the targets using new money only (never sells), with no slice under the
    broker minimum, and validate the plan.
@@ -44,18 +44,11 @@ to pass the guard and, if it's a big change, your signed Approve in Telegram.
 
 Money is integer cents everywhere. The ledger is append-only; pot and holdings are derived from it.
 
-## Brokers
+## Broker
 
-| | Alpaca | Public |
-|---|---|---|
-| Paper account | yes | no (live only) |
-| Minimum order | $1 | $5 |
-| Market clock | yes | weekday check |
-| Order id | our `spare-…` id | a UUID that encodes it |
-| Tested against | paper account + mocks | mocks only |
-
-Choosing Public counts as live: reads work in dry run, orders stay locked until the go-live
-checklist passes. See [ADR 0003](adr/0003-public-adapter.md).
+Alpaca is the only broker: paper account by default, a $1 minimum order, the market clock, and our own
+`spare-...` order ids. A Public.com adapter existed briefly and was removed; see
+[ADR 0003](adr/0003-public-adapter.md).
 
 ## The AI parts
 

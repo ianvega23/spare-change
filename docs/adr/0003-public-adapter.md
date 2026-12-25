@@ -1,6 +1,7 @@
 # ADR 0003: Public.com adapter: live only, $5 minimum, orders locked behind the go-live gate
 
-**Status:** accepted (phase 10)
+**Status:** superseded. The Public adapter was removed; Alpaca is the only broker. The text below is
+kept as history.
 
 ## Context
 

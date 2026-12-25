@@ -94,7 +94,7 @@ class SetupTests(TempDirCase):
     def test_full_setup_teller_alpaca(self):
         gh = FakeGh()
         code, out = self.go(gh, [
-            "teller", "", "",                      # teller, alpaca, AI yes
+            "teller", "",                         # teller, AI yes
             "y", "y", self.pem("c.pem"), "y", self.pem("k.pem"), "y", "y",   # money
             "y", "y",                        # telegram token and chat id (HMAC is generated)
             "y",                             # ai
@@ -114,22 +114,23 @@ class SetupTests(TempDirCase):
                          ("teller", "alpaca", True, "paper"))
 
     def test_secrets_never_on_a_command_line_or_in_output(self):
-        gh = FakeGh(existing={"money": {"TELLER_ACCESS_TOKEN", "TELLER_CERT_PEM", "TELLER_KEY_PEM"}})
-        code, out = self.go(gh, ["teller", "public", "n", "y", "n", "n", "y"], [SECRET_VALUE])
+        gh = FakeGh(existing={"money": {"TELLER_ACCESS_TOKEN", "TELLER_CERT_PEM", "TELLER_KEY_PEM",
+                                        "APCA_API_KEY_ID"}})
+        code, out = self.go(gh, ["teller", "n", "y", "n", "n", "y"], [SECRET_VALUE])
         self.assertEqual(code, 0, out)
-        self.assertEqual(gh.values[("money", "PUBLIC_SECRET_KEY")], SECRET_VALUE)
+        self.assertEqual(gh.values[("money", "APCA_API_SECRET_KEY")], SECRET_VALUE)
         for cmd, _ in gh.calls:
             self.assertNotIn(SECRET_VALUE, " ".join(cmd))
         self.assertNotIn(SECRET_VALUE, out)
         self.assertNotIn(SECRET_VALUE, State(self.dir).config_path.read_text())
 
-    def test_public_warns_real_money_and_stays_dry(self):
+    def test_alpaca_is_the_only_broker_and_the_wizard_does_not_ask(self):
         gh = FakeGh()
-        code, out = self.go(gh, ["plaid", "public", "n"] + ["n"] * 6 + ["n"])
+        code, out = self.go(gh, ["plaid", "n"] + ["n"] * 7 + ["n"])
         self.assertEqual(code, 0, out)
-        self.assertIn("every Public order is real money", out)
+        self.assertFalse([p for p in self.ask.prompts if p.startswith("Broker")])
         cfg = tomllib.loads(State(self.dir).config_path.read_text())
-        self.assertEqual((cfg["broker"], cfg["dry_run"], cfg["ai_monthly_budget"]), ("public", True, "0.00"))
+        self.assertEqual((cfg["broker"], cfg["dry_run"], cfg["ai_monthly_budget"]), ("alpaca", True, "0.00"))
         self.assertNotIn("ai", gh.envs)  # no AI, no ai environment
 
     def test_rerun_skips_what_is_set_and_turns_jobs_on(self):
@@ -137,7 +138,7 @@ class SetupTests(TempDirCase):
         for s in setup.secrets_for("teller", "alpaca", True):
             names[s.env].add(s.name)
         gh = FakeGh(existing=names)
-        code, out = self.go(gh, ["teller", "", "", "y"])
+        code, out = self.go(gh, ["teller", "", "y"])
         self.assertEqual(code, 0, out)
         self.assertEqual(gh.values, {})
         self.assertEqual(gh.variables, {"SPARE_ENABLED": "true"})
@@ -146,7 +147,7 @@ class SetupTests(TempDirCase):
     def test_keeps_your_other_settings(self):
         state = State(self.dir).ensure()
         state.config_path.write_text('multiplier = 2\nbuy_day = "friday"\n')
-        self.go(FakeGh(), ["teller", "", "n"] + ["n"] * 7 + ["n"])
+        self.go(FakeGh(), ["teller", "n"] + ["n"] * 7 + ["n"])
         cfg = tomllib.loads(state.config_path.read_text())
         self.assertEqual((cfg["multiplier"], cfg["buy_day"], cfg["dry_run"]), (2, "friday", True))
 
@@ -155,7 +156,7 @@ class SetupTests(TempDirCase):
         gh.secrets = {}
         for s in setup.secrets_for("teller", "alpaca", True):
             gh.secrets.setdefault(s.env, set()).add(s.name)
-        code, out = self.go(gh, ["teller", "", "", "y"])
+        code, out = self.go(gh, ["teller", "", "y"])
         self.assertEqual(code, 0, out)
         self.assertEqual(len(gh.rulesets), 1)
         rule = gh.rulesets[0]
@@ -169,7 +170,7 @@ class SetupTests(TempDirCase):
         order = [" ".join(c) for c, _ in gh.calls]
         self.assertLess(next(i for i, c in enumerate(order) if "rulesets" in c and "POST" in c),
                         next(i for i, c in enumerate(order) if "SPARE_ENABLED" in c))
-        code, out = self.go(gh, ["teller", "", "", "y"])  # run again: no second ruleset
+        code, out = self.go(gh, ["teller", "", "y"])  # run again: no second ruleset
         self.assertEqual(len(gh.rulesets), 1)
         self.assertIn("Main branch: already protected", out)
 
@@ -178,7 +179,7 @@ class SetupTests(TempDirCase):
         for s in setup.secrets_for("teller", "alpaca", True):
             names.setdefault(s.env, set()).add(s.name)
         gh = FakeGh(existing=names, fail_on="rulesets")
-        code, out = self.go(gh, ["teller", "", ""])
+        code, out = self.go(gh, ["teller", ""])
         self.assertEqual(code, 1, out)
         self.assertEqual(gh.variables, {})
         self.assertIn("branch rules only work in public repositories", out)
@@ -189,14 +190,14 @@ class SetupTests(TempDirCase):
         self.assertIn("private copy", out)
 
     def test_no_fallback_when_environments_are_unavailable(self):
-        code, out = self.go(FakeGh(fail_on="environments/money"), ["teller", "", ""])
+        code, out = self.go(FakeGh(fail_on="environments/money"), ["teller", ""])
         self.assertEqual(code, 1)
         self.assertIn("won't fall back", out)
 
     def test_bad_pem_stops(self):
         bad = pathlib.Path(self.dir, "x.pem")
         bad.write_text("not a cert")
-        code, out = self.go(FakeGh(), ["teller", "", "n", "y", "y", str(bad)], [SECRET_VALUE])
+        code, out = self.go(FakeGh(), ["teller", "n", "y", "y", str(bad)], [SECRET_VALUE])
         self.assertEqual(code, 1)
         self.assertIn("doesn't look like a PEM", out)
 
