@@ -9,8 +9,19 @@ The rules (docs/snapshot-v1.md, "Exporter notes"):
   `git cat-file`; nothing is checked out, so no hook, filter or smudge program can run.
 - The repository's `origin` must be https or ssh to exactly github.com and be the expected
   owner/repo, or nothing is read (and nothing is fetched).
-- Fetching uses `--no-tags --no-recurse-submodules`, never prompts, and overrides the git settings an
-  untrusted checkout could use to run a program (fsmonitor, hooksPath, sshCommand, transports).
+- Every git call runs the absolute path of git found on PATH (refused if it sits inside the working
+  directory or the repository), with `GIT_*` variables from the caller's environment dropped,
+  replace refs ignored, and these settings overridden on the command line: core.fsmonitor,
+  core.hooksPath, core.sshCommand, the protocol allow-list, http.sslVerify, core.alternateRefs*,
+  gc.auto and maintenance.auto.
+- Fetching (`--fetch`) first lists the repository's own (`--local`) config keys and refuses with
+  `fetch_failed` unless every key is on a short harmless list (core layout keys, remote.origin.url
+  and fetch, branch.*, user.*). So a repo-local credential helper, proxy, askpass, URL rewrite,
+  include or remote helper can never run. The owner's system and global config (a credential manager)
+  is left alone and still works. The fetch uses `--no-tags --no-recurse-submodules
+  --no-write-fetch-head --no-auto-gc --no-auto-maintenance`, never prompts, and updates only
+  `refs/remotes/origin/<branch>` in the checkout.
+- A git call that times out is killed together with its child processes.
 
 Errors are ExportError with a fixed code. Git's own output never goes into an error.
 """
@@ -18,6 +29,8 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
+import signal
 import stat
 import subprocess
 import urllib.parse
@@ -36,6 +49,8 @@ CAPS = {"ledger.jsonl": 32 * 1024 * 1024, "shadow.jsonl": 4 * 1024 * 1024, PROPO
 MAX_TREE_LISTING = 4 * 1024 * 1024  # bytes of `git ls-tree` output we will hold
 
 _PROPOSAL_NAME = re.compile(r"[A-Za-z0-9._-]{1,100}\.json")
+_DEVICE_NAMES = frozenset(["CON", "PRN", "AUX", "NUL"] + [f"COM{i}" for i in range(1, 10)]
+                          + [f"LPT{i}" for i in range(1, 10)])
 _REF = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._/-]{0,100}")
 _ORIGIN_BRANCH = re.compile(r"origin/([A-Za-z0-9_][A-Za-z0-9._/-]{0,80})")
 _EXPECTED = re.compile(r"([A-Za-z0-9._-]{1,100})/([A-Za-z0-9._-]{1,100})")
@@ -56,6 +71,11 @@ class StateFiles:
     proposals: dict[str, bytes] | None = None
     source: str = "directory"
     commit: str | None = None
+
+
+def is_proposal_name(name: str) -> bool:
+    """A plain `*.json` name that is not a Windows device (CON, NUL, COM1 ... with or without extension)."""
+    return bool(_PROPOSAL_NAME.fullmatch(name)) and name.split(".", 1)[0].upper() not in _DEVICE_NAMES
 
 
 def _cap(caps: dict | None, name: str) -> int:
@@ -112,7 +132,7 @@ def read_directory(path: str | os.PathLike, *, caps: dict | None = None) -> Stat
     if not stat.S_ISDIR(folder_stat.st_mode) or _is_link(folder):
         raise _unreadable("proposals is not a plain directory")
     out.proposals = {}
-    names = sorted(n for n in os.listdir(folder) if _PROPOSAL_NAME.fullmatch(n))
+    names = sorted(n for n in os.listdir(folder) if is_proposal_name(n))
     if len(names) > MAX_PROPOSALS:
         raise _unreadable("too many proposals")
     for name in names:
@@ -152,29 +172,107 @@ def parse_remote(url: str) -> tuple[str, str] | None:
 
 # ---- git -----------------------------------------------------------------------------------------
 
+def _kill_tree(proc: subprocess.Popen) -> None:
+    """Kill the process and everything it started. Best effort; the caller still bounds its wait."""
+    try:
+        if os.name == "nt":
+            root = os.environ.get("SystemRoot", r"C:\Windows")
+            subprocess.run([os.path.join(root, "System32", "taskkill.exe"), "/T", "/F", "/PID", str(proc.pid)],
+                           capture_output=True, timeout=15)
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+
+
+def _run(cmd, input=None, capture_output=True, env=None, timeout=None):
+    """subprocess.run, except a timeout kills the whole process tree so grandchildren cannot hold the
+    pipes open and hang the caller."""
+    kw = {"start_new_session": True} if os.name != "nt" else {}
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, **kw)
+    try:
+        out, err = proc.communicate(input, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill_tree(proc)
+        try:
+            proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            for pipe in (proc.stdout, proc.stderr, proc.stdin):
+                try:
+                    if pipe:
+                        pipe.close()
+                except OSError:
+                    pass
+        raise subprocess.TimeoutExpired(cmd, timeout)
+    except BaseException:
+        _kill_tree(proc)
+        raise
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+
+
+def _inside(path: str, folder: str) -> bool:
+    try:
+        return os.path.commonpath([os.path.realpath(path), os.path.realpath(folder)]) == os.path.realpath(folder)
+    except ValueError:  # different drives
+        return False
+
+
+def _resolve_git(repo: str) -> str:
+    """Absolute path of git from PATH. Never one inside the working directory or the repository."""
+    exe = shutil.which(GIT_EXE, path=os.environ.get("PATH", os.defpath))
+    if not exe:
+        raise ExportError("git_unavailable")
+    exe = os.path.abspath(exe)
+    if _inside(exe, os.getcwd()) or _inside(exe, repo):
+        raise ExportError("git_unavailable")
+    return exe
+
+
+# Local config keys a fetch tolerates. Anything else (credential.*, http.*, url.*, include*, proxy,
+# askpass, remote helpers, extensions ...) could run a program or redirect the fetch, so it refuses.
+_SAFE_LOCAL_KEYS = frozenset([
+    "core.repositoryformatversion", "core.filemode", "core.bare", "core.logallrefupdates", "core.ignorecase",
+    "core.precomposeunicode", "core.symlinks", "core.autocrlf", "core.safecrlf", "core.eol", "core.longpaths",
+    "remote.origin.url", "remote.origin.fetch", "user.name", "user.email"])
+_SAFE_LOCAL_PATTERN = re.compile(r"branch\..+\.(remote|merge|rebase|vscode-merge-base)")
+
+
 class _Git:
     def __init__(self, repo: str, run):
         self.repo = repo
-        self.run = run
+        self.run = run or _run
+        self.exe = _resolve_git(repo)
         self.env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
         self.env.update({"GIT_TERMINAL_PROMPT": "0", "GIT_SSH_COMMAND": SSH_COMMAND,
-                         "GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0"})
+                         "GIT_NO_LAZY_FETCH": "1", "GIT_OPTIONAL_LOCKS": "0", "GIT_NO_REPLACE_OBJECTS": "1",
+                         "NoDefaultCurrentDirectoryInExePath": "1"})
 
     def command(self, *args: str) -> list[str]:
-        return [GIT_EXE,
+        return [self.exe,
+                "--no-replace-objects",
                 "-c", "core.fsmonitor=false",
                 "-c", f"core.hooksPath={os.devnull}",
                 "-c", f"core.sshCommand={SSH_COMMAND}",
+                "-c", "core.alternateRefsCommand=",
+                "-c", "core.alternateRefsPrefixes=",
+                "-c", "http.sslVerify=true",
+                "-c", "gc.auto=0",
+                "-c", "maintenance.auto=false",
                 "-c", "protocol.allow=never",
                 "-c", "protocol.https.allow=always",
                 "-c", "protocol.ssh.allow=always",
                 "-C", self.repo, *args]
 
-    def __call__(self, *args: str, input: bytes | None = None, timeout: int = GIT_TIMEOUT,
+    def __call__(self, *args: str, input: bytes | None = None, timeout: int | None = None,
                  fail: str = "state_unreadable") -> bytes:
         try:
             result = self.run(self.command(*args), input=input, capture_output=True, env=self.env,
-                              timeout=timeout)
+                              timeout=GIT_TIMEOUT if timeout is None else timeout)
         except (FileNotFoundError, PermissionError) as e:
             raise ExportError("git_unavailable") from e
         except subprocess.TimeoutExpired as e:
@@ -184,6 +282,14 @@ class _Git:
         if result.returncode != 0:
             raise ExportError(fail, "git failed")
         return result.stdout
+
+    def audit_local_config(self) -> None:
+        """Refuse (fetch_failed) unless the repository's own config has only harmless keys."""
+        raw = self("config", "--local", "--list", "--name-only", "-z", fail="fetch_failed")
+        for key in raw.decode("utf-8", "replace").split("\0"):
+            key = key.strip().lower()
+            if key and key not in _SAFE_LOCAL_KEYS and not _SAFE_LOCAL_PATTERN.fullmatch(key):
+                raise ExportError("fetch_failed", "repository config has a setting a fetch will not trust")
 
 
 def _parse_tree(raw: bytes) -> dict[str, tuple[str, str, str]]:
@@ -251,7 +357,6 @@ def _read_blobs(git: _Git, oids: list[str]) -> dict[str, bytes]:
 def read_git(repo: str | os.PathLike, ref: str, expected_remote: str, *, fetch: bool = False,
              caps: dict | None = None, run=None) -> StateFiles:
     """Read the allowlist from `ref` in the repository at `repo`. `expected_remote` is "owner/repo"."""
-    run = run or subprocess.run
     expected = _EXPECTED.fullmatch(expected_remote or "")
     if not expected:
         raise ExportError("usage", "expected remote must be owner/repo")
@@ -287,14 +392,16 @@ def read_git(repo: str | os.PathLike, ref: str, expected_remote: str, *, fetch: 
             raise ExportError("remote_mismatch")
 
     if fetch:
-        git("fetch", "--no-tags", "--no-recurse-submodules", "origin",
+        git.audit_local_config()
+        git("fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--no-auto-gc",
+            "--no-auto-maintenance", "origin",
             f"+refs/heads/{branch}:refs/remotes/origin/{branch}", timeout=FETCH_TIMEOUT, fail="fetch_failed")
 
     sha = git("rev-parse", "--verify", "--quiet", "--end-of-options", ref + "^{commit}").decode("ascii", "replace").strip()
     if not _SHA.fullmatch(sha):
         raise _unreadable("ref did not resolve to a commit")
 
-    root = _parse_tree(git("ls-tree", "-z", sha))
+    root = _parse_tree(git("ls-tree", "-z", sha, "--", *ALLOWED_FILES, PROPOSALS_DIR))
     wanted: dict[str, str] = {}
     for name in ALLOWED_FILES:
         if name in root:
@@ -304,8 +411,11 @@ def read_git(repo: str | os.PathLike, ref: str, expected_remote: str, *, fetch: 
         mode, kind, oid = root[PROPOSALS_DIR]
         if kind != "tree" or mode != "040000" or not _SHA.fullmatch(oid):
             raise _unreadable("proposals is not a plain directory")
+        size = git("cat-file", "-s", oid).decode("ascii", "replace").strip()
+        if not size.isdigit() or int(size) > MAX_TREE_LISTING // 4:
+            raise _unreadable("proposals tree too large")
         listing = _parse_tree(git("ls-tree", "-z", oid))
-        names = sorted(n for n in listing if _PROPOSAL_NAME.fullmatch(n))
+        names = sorted(n for n in listing if is_proposal_name(n))
         if len(names) > MAX_PROPOSALS:
             raise _unreadable("too many proposals")
         proposals = {n: _require_blob(listing[n]) for n in names}

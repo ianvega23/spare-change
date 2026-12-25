@@ -164,6 +164,11 @@ that satisfy the cross-field rules above.
 - `python -m spare snapshot --state-dir DIR [--fixture] [--as-of DATE]` or
   `--state-ref REF --repo PATH [--expected-remote OWNER/REPO | env SPARE_EXPECTED_REMOTE] [--fetch]`.
   `--fetch` needs a ref like `origin/state`. `--schema` prints the contract (keys, enums, nullable paths).
+  `--fetch` is the one write the exporter makes: it updates `refs/remotes/origin/<branch>` and fetched
+  objects in the checkout's `.git`. It does not write `FETCH_HEAD`, check anything out, or touch the working
+  tree, and it refuses (`fetch_failed`) when the checkout's own config has any key outside a short harmless
+  list (a repo-local credential helper, proxy, askpass or URL rewrite, for example). The owner's global
+  git config, including a credential manager, still applies.
 - Read allowlist: `ledger.jsonl flags.json config.toml targets.json valuation.json last_run.json
   go_live.json shadow.jsonl` and `proposals/*.json`. `shadow.jsonl` is included because the shadow
   value needs VTI's price at each buy. Caps: ledger 32 MiB and 100,000 events, shadow 4 MiB, proposals

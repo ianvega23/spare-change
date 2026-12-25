@@ -1,7 +1,10 @@
 """D3: the state reader. Directory and git-ref sources, with the S1 rules."""
 import os
+import shutil
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -307,6 +310,208 @@ class HardenedFetch(Base):
         self.assertEqual(self.code_of(reader.read_git, self.repo.path, "origin/state", "owner/repo",
                                       fetch=True, run=self.runner()), "remote_mismatch")
         self.assertFalse(any("fetch" in c[0] for c in self.calls))
+
+
+class S2Hardening(Base):
+    """S2 findings: repo-local config, tree bounds, replace refs, hung grandchildren, device names."""
+
+    def setUp(self):
+        self.repo = GitRepo()
+        self.repo.write("ledger.jsonl", "")
+        self.repo.commit()
+        self.repo.git("update-ref", "refs/remotes/origin/state", "HEAD")
+        self.calls = []
+        self._tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.repo.close()
+        self._tmp.cleanup()
+
+    def runner(self):
+        def run(cmd, **kw):
+            self.calls.append((cmd, kw))
+            if "fetch" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, b"", b"")
+            return subprocess.run(cmd, **kw)
+        return run
+
+    def fetch(self):
+        return reader.read_git(self.repo.path, "origin/state", "owner/repo", fetch=True, run=self.runner())
+
+    def fetched(self):
+        return any("fetch" in c[0] for c in self.calls)
+
+    # M1
+    def test_repo_local_credential_helper_blocks_the_fetch_and_never_runs(self):
+        marker = os.path.join(self._tmp.name, "helper-ran")
+        helper = os.path.join(self._tmp.name, "helper.py").replace("\\", "/")
+        with open(helper, "w") as f:
+            f.write(f"open({marker!r}, 'w').write('x')\n")
+        py = sys.executable.replace("\\", "/")
+        self.repo.git("config", "--local", "credential.helper", f"!{py} {helper}")
+        self.assertEqual(self.code_of(self.fetch), "fetch_failed")
+        self.assertFalse(self.fetched())
+        self.assertFalse(os.path.exists(marker))
+
+    def test_repo_local_url_scoped_helper_proxy_and_rewrites_block_the_fetch(self):
+        for key, value in (("credential.https://github.com.helper", "!x"), ("http.proxy", "http://p.invalid"),
+                           ("remote.origin.proxy", "http://p.invalid"), ("remote.origin.vcs", "x"),
+                           ("core.askPass", "x"), ("core.gitProxy", "x"), ("http.sslVerify", "false"),
+                           ("url.https://evil.invalid/.insteadOf", "https://github.com/"),
+                           ("include.path", "../x"), ("extensions.worktreeConfig", "true")):
+            with self.subTest(key=key):
+                self.calls.clear()
+                self.repo.git("config", "--local", key, value)
+                try:
+                    # a URL rewrite changes the effective remote, which the remote check refuses first
+                    want = "remote_mismatch" if key.startswith("url.") else "fetch_failed"
+                    self.assertEqual(self.code_of(self.fetch), want)
+                    self.assertFalse(self.fetched())
+                finally:
+                    self.repo.git("config", "--local", "--unset-all", key)
+
+    def test_ordinary_local_config_still_fetches_and_argv_is_neutralised(self):
+        self.repo.git("config", "--local", "core.autocrlf", "false")
+        self.fetch()
+        cmd, kw = next(c for c in self.calls if "fetch" in c[0])
+        text = " ".join(cmd)
+        for want in ("--no-auto-gc", "--no-auto-maintenance", "--no-write-fetch-head", "--no-replace-objects",
+                     "http.sslVerify=true", "gc.auto=0", "maintenance.auto=false", "core.alternateRefsCommand=",
+                     "core.alternateRefsPrefixes=", "core.fsmonitor=false", "core.hooksPath="):
+            self.assertIn(want, text)
+        self.assertEqual(kw["env"]["GIT_NO_REPLACE_OBJECTS"], "1")
+        self.assertEqual(kw["env"]["NoDefaultCurrentDirectoryInExePath"], "1")
+
+    def test_the_audit_does_not_run_when_not_fetching(self):
+        self.repo.git("config", "--local", "credential.helper", "!x")
+        reader.read_git(self.repo.path, "state", "owner/repo", run=self.runner())
+
+    # L1
+    def test_root_ls_tree_names_its_paths(self):
+        reader.read_git(self.repo.path, "state", "owner/repo", run=self.runner())
+        root = next(c[0] for c in self.calls if "ls-tree" in c[0])
+        after = root[root.index("--"):]
+        self.assertIn("ledger.jsonl", after)
+        self.assertIn("proposals", after)
+        self.assertNotIn("plaid", root)
+
+    def test_huge_proposals_tree_is_refused_before_it_is_listed(self):
+        for i in range(60):
+            self.repo.write(f"proposals/{'p' * 90}{i:04d}.json", "{}")
+        self.repo.commit("many")
+        with mock.patch.object(reader, "MAX_TREE_LISTING", 1024):
+            self.assertEqual(self.code_of(reader.read_git, self.repo.path, "state", "owner/repo",
+                                          run=self.runner()), "state_unreadable")
+        self.assertFalse(any("ls-tree" in c[0] and len(c[0][-1]) == 40 for c in self.calls))
+
+    # L2
+    def test_replace_refs_cannot_substitute_objects(self):
+        real = self.repo.git("rev-parse", "HEAD:ledger.jsonl")
+        fake = self.repo.git("hash-object", "-w", "--stdin", input=b"FORGED\n")
+        self.repo.git("replace", real, fake)
+        got = reader.read_git(self.repo.path, "state", "owner/repo")
+        self.assertEqual(got.files["ledger.jsonl"], b"")
+
+    # L3
+    def _grandchild_script(self):
+        path = os.path.join(self._tmp.name, "spawn.py")
+        pidfile = os.path.join(self._tmp.name, "gc.pid")
+        with open(path, "w") as f:
+            f.write("import subprocess, sys, time\n"
+                    "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+                    f"open({pidfile!r}, 'w').write(str(p.pid))\n"
+                    "time.sleep(60)\n")
+        return path, pidfile
+
+    def _alive(self, pid):
+        if os.name == "nt":
+            out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True,
+                                 text=True).stdout
+            return str(pid) in out
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+
+    def test_timeout_kills_the_grandchildren_and_returns(self):
+        script, pidfile = self._grandchild_script()
+        started = time.time()
+        with self.assertRaises(subprocess.TimeoutExpired):
+            reader._run([sys.executable, script], input=None, capture_output=True, env=dict(os.environ),
+                        timeout=2)
+        self.assertLess(time.time() - started, 15)
+        time.sleep(0.5)
+        with open(pidfile) as f:
+            pid = int(f.read())
+        alive = self._alive(pid)
+        if alive:
+            subprocess.run(["taskkill", "/F", "/PID", str(pid)] if os.name == "nt" else ["kill", "-9", str(pid)],
+                           capture_output=True)
+        self.assertFalse(alive)
+
+    def test_read_git_with_a_fake_git_that_hangs_returns_on_timeout(self):
+        script, _ = self._grandchild_script()
+        if os.name == "nt":
+            fake = os.path.join(self._tmp.name, "fakegit.cmd")
+            body = f'@echo off\r\n"{sys.executable}" "{script}"\r\n'
+        else:
+            fake = os.path.join(self._tmp.name, "fakegit")
+            body = f'#!/bin/sh\nexec "{sys.executable}" "{script}"\n'
+        with open(fake, "w", newline="") as f:
+            f.write(body)
+        os.chmod(fake, 0o755)
+        started = time.time()
+        with mock.patch.object(reader, "GIT_EXE", fake), mock.patch.object(reader, "GIT_TIMEOUT", 2):
+            self.assertEqual(self.code_of(reader.read_git, self.repo.path, "state", "owner/repo"),
+                             "git_unavailable")
+        self.assertLess(time.time() - started, 20)
+
+    # L4
+    def test_windows_device_names_are_not_proposal_names(self):
+        for bad in ("CON.json", "con.json", "NUL.json", "aux.json", "PRN.json", "COM1.json", "lpt9.json",
+                    "com5.x.json", "CON..json"):
+            with self.subTest(name=bad):
+                self.assertFalse(reader.is_proposal_name(bad))
+        for good in ("a.json", "console.json", "com10.json", "COM0.json", "2025-01-01.json"):
+            with self.subTest(name=good):
+                self.assertTrue(reader.is_proposal_name(good))
+
+    def test_directory_reader_never_opens_a_device_name(self):
+        root = os.path.join(self._tmp.name, "d")
+        os.makedirs(os.path.join(root, "proposals"))
+        with mock.patch.object(reader.os, "listdir", return_value=["NUL.json", "ok.json"]), \
+                mock.patch.object(reader, "_read_regular", return_value=b"{}") as rr:
+            reader.read_directory(root)
+        opened = [os.path.basename(c.args[0]).upper() for c in rr.call_args_list]
+        self.assertNotIn("NUL.JSON", opened)
+        self.assertIn("OK.JSON", opened)
+
+    # I3
+    def test_git_inside_the_repo_or_cwd_is_refused(self):
+        name = "git.exe" if os.name == "nt" else "git"
+        inside = os.path.join(self.repo.path, name)
+        shutil.copy(sys.executable, inside)
+        with mock.patch.object(reader, "GIT_EXE", inside):
+            self.assertEqual(self.code_of(reader.read_git, self.repo.path, "state", "owner/repo",
+                                          run=self.runner()), "git_unavailable")
+        self.assertEqual(self.calls, [])
+        here = os.path.join(self._tmp.name, name)
+        shutil.copy(sys.executable, here)
+        old = os.getcwd()
+        os.chdir(self._tmp.name)
+        try:
+            with mock.patch.object(reader, "GIT_EXE", here):
+                self.assertEqual(self.code_of(reader.read_git, self.repo.path, "state", "owner/repo",
+                                              run=self.runner()), "git_unavailable")
+            self.assertEqual(self.calls, [])
+        finally:
+            os.chdir(old)
+
+    def test_argv0_is_an_absolute_path(self):
+        reader.read_git(self.repo.path, "state", "owner/repo", run=self.runner())
+        for cmd, _ in self.calls:
+            self.assertTrue(os.path.isabs(cmd[0]))
 
 
 if __name__ == "__main__":
