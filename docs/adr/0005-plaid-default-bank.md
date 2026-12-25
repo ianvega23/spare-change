@@ -1,6 +1,6 @@
 # ADR 0005: Plaid becomes the default bank link
 
-**Status:** accepted (2026-11-25)
+**Status:** accepted (2026-11-25). Amended: the Teller adapter was later removed, so Plaid is the only bank.
 
 ## Context
 
@@ -21,8 +21,7 @@ includes Chase among its OAuth institutions, and is auto-approved after identity
   `plaid/token.txt` (owner-only, git-ignored). `--relink` opens Link in update mode with the existing
   token, so nothing else changes.
 - `spare setup` offers `plaid` first and uses `plaid/token.txt` as the default for `PLAID_ACCESS_TOKEN`.
-- `docs/SETUP.md` uses Plaid. Teller stays fully supported for people who already have an account
-  (`spare enroll --app-id ...`).
+- `docs/SETUP.md` uses Plaid. The Teller adapter was removed afterwards.
 
 ## Consequences
 

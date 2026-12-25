@@ -16,7 +16,7 @@
 | Money in | Round-ups only, with an optional user-set multiplier (1x, 2x, 3x). |
 | When to buy | **Once a week**: the week's summed round-ups are invested on a set weekday (Monday by default), whatever the amount. |
 | Hosting | GitHub Actions, free tier, private repo. Local cron as an alternative. |
-| Bank | Chase via **Plaid** (read-only, free Trial plan). *Amended 2026-11-25:* the plan first chose Teller, but Teller no longer has a public sign-up, so Plaid is the default and Teller stays as an option for existing Teller accounts (ADR 0005). |
+| Bank | Chase via **Plaid** (read-only, free Trial plan). *Amended 2026-11-25:* the plan first chose Teller, but Teller no longer has a public sign-up, so Plaid is the bank. The Teller adapter was later removed (ADR 0005). |
 | Broker | **Alpaca**. (Public was planned as a backup and later removed: ADR 0003.) |
 | User interface | A **Telegram bot**: onboarding, weekly updates, Approve/Skip buttons. |
 | Onboarding | The bot asks for one short sentence per category: **goals, risk, horizon**. The user types them. |
@@ -88,7 +88,7 @@ Three jobs with separate secrets. They talk only through files on a `state` bran
 
 | Job | Schedule | Secrets | Can it move money? |
 |---|---|---|---|
-| `invest` | weekdays 15:00 UTC + manual | Plaid client id/secret/access token (or Teller cert/key/token), Alpaca keys | Yes, but only to approved, re-validated targets, within caps |
+| `invest` | weekdays 15:00 UTC + manual | Plaid client id/secret/access token, Alpaca keys | Yes, but only to approved, re-validated targets, within caps |
 | `brain` | weekly (Sunday) + after a decision | Anthropic key | No. Writes proposals and summaries only |
 | `bot` | hourly 13:00–03:00 UTC | Telegram bot token | No. Relays messages and records your taps |
 
@@ -109,7 +109,7 @@ spare-change/
 ├── requirements-ai.txt     # hash-pinned; only the brain job installs it
 ├── spare/
 │   ├── core/               # stdlib only. The money path.
-│   │   ├── bank.py  bank_plaid.py  bank_teller.py
+│   │   ├── bank.py  bank_plaid.py
 │   │   ├── engine.py       # round-ups, multiplier, pot, weekly buy day, order split
 │   │   ├── guard.py        # every guardrail. Pure functions. Used by brain AND invest.
 │   │   ├── broker.py  broker_alpaca.py
@@ -172,7 +172,7 @@ after the paper checklist in §11 passes.
 - Pending charges are ignored until posted. The round-up uses the posted amount.
 - Refunds and other credits never reduce the pot. The round-up already counted stays counted.
 - A posted transaction that disappears later is ignored (it was already counted; worst case is cents).
-- Ids are the bank's transaction ids (Plaid's by default). Teller uses its own ids, so switching banks starts a fresh id namespace.
+- Ids are the bank's transaction ids (Plaid's).
 
 **Ledger events** (one JSON object per line): `roundup`, `buy`, `targets_changed`, `proposal`, `decision`,
 `alert`, `reconciled`. Never edited, only appended.
@@ -355,7 +355,7 @@ Review and pin `alpacahq/alpaca-skills` as reference for endpoints and order fie
 stdlib HTTP: account cash, asset `fractionable` check, market clock, notional orders, list orders, reconcile, unknown-order
 alert, retries only on safe calls. *Done when:* mocked tests pass and one manual paper order of $5 succeeds and reconciles.
 
-**Phase 3: Bank adapter and enrollment** (built for Teller first; Plaid became the default on 2026-11-25)
+**Phase 3: Bank adapter and enrollment** (built for Teller first; Plaid replaced it on 2026-11-25 and the Teller adapter was removed)
 mTLS client, posted-debit parsing (verify the sign convention against Teller docs), `spare enroll` local page with Teller
 Connect, fixture tests. `bank_plaid.py` behind the same interface. *Done when:* fixture tests pass and enroll works in Teller's sandbox.
 

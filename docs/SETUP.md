@@ -186,10 +186,6 @@ connections, and it includes Chase and most other US banks.
    It lists the last 14 days. Your card purchases should say **purchase**, and paychecks or refunds
    should say **money in**.
 
-> **Why not Teller?** Earlier versions of this guide used Teller. Teller no longer offers a public
-> sign-up page, so new users can't get an account. If you already have a Teller developer account,
-> it still works: run `python -m spare enroll --app-id app_YOUR_ID` with your certificate and key in
-> a `teller` folder, and choose `teller` in step 4.
 
 ### 3c. Telegram (where you approve changes and get the Sunday update)
 
@@ -333,7 +329,6 @@ locked until the two-week paper checklist (`spare doctor --go-live`) has passed.
 | `No module named spare` | Run the command from inside your `spare-change-private` folder, not from `state/` or elsewhere. |
 | Plaid says INVALID_API_KEYS | Use the **Production** secret, not the Sandbox one, and check the client_id. |
 | The bank needs re-linking later (password change, new MFA) | Your bot tells you. Run `python -m spare enroll --relink`. It keeps the same token, so nothing else changes. |
-| Teller users: `bank-check` shows purchases as **money in** | Add `teller_spending_sign = "positive"` to `state/config.toml`, then run `bank-check` again. |
 | `telegram-chat-id` prints "none yet" | Send your bot a message first, then run it again. |
 | The bot never sends anything | Check **Actions → bot** for a red run. The most common cause is a wrong chat id; run `python -m spare setup --replace` to fix it. |
 | `spare doctor` on your computer says secrets are missing | That's expected. Your keys are on GitHub, not on your computer. `doctor` checks the keys of the terminal you run it in. |

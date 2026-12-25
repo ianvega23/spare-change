@@ -1,4 +1,4 @@
-"""`spare enroll --bank plaid`: link your bank through Plaid Link on your own computer.
+"""`spare enroll`: link your bank through Plaid Link on your own computer.
 
 1. Asks Plaid for a one-time link token (with your client id and secret).
 2. Serves a page on 127.0.0.1 only that opens Plaid Link; you sign in to your bank there.
@@ -16,7 +16,7 @@ from pathlib import Path
 
 from .core.bank_plaid import BASE_URLS
 from .core.http import NetworkError, Transport, make_transport
-from .enroll import serve, write_private
+from .localserver import serve, write_private
 
 LINK_JS = "https://cdn.plaid.com/link/v2/stable/link-initialize.js"
 CLIENT_USER_ID = "spare-change-owner"  # one person per copy; Plaid only needs it to be stable

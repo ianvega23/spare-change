@@ -29,10 +29,9 @@ class Config:
     buy_weekday: int = 0  # 0 = Monday ... 4 = Friday
     monthly_cap_cents: int = guard.DEFAULT_MONTHLY_CAP_CENTS
     limits: guard.Limits = field(default_factory=guard.Limits)
-    bank: str = "plaid"  # plaid | teller (Teller has no public signup: docs/adr/0005)
+    bank: str = "plaid"  # Plaid is the only bank source (Teller was removed: docs/adr/0005)
     bank_environment: str = "production"
     bank_account_id: str = ""
-    teller_spending_sign: str = "negative"
     allocator_model: str = "claude-opus-5-5"
     cheap_model: str = "claude-haiku-5-5"
     ai_monthly_budget_cents: int = 200
@@ -53,7 +52,7 @@ def dollars_to_cents(value, name: str) -> int:
 
 _TOP_KEYS = {"enabled", "dry_run", "alpaca_env", "broker", "multiplier", "buy_day", "monthly_cap",
              "allow_stocks", "limits", "bank", "bank_environment",
-             "bank_account_id", "teller_spending_sign",
+             "bank_account_id",
              "allocator_model", "cheap_model", "ai_monthly_budget",
              "send_merchants_to_ai"}
 _LIMIT_KEYS = {"min_holdings", "max_etf_weight", "max_stock_weight", "max_stocks_total"}
@@ -84,14 +83,13 @@ def from_dict(raw: dict) -> Config:
         raise ConfigError("buy_day must be a weekday name, monday to friday")
 
     bank = raw.get("bank", "plaid")
-    if bank not in ("plaid", "teller"):
-        raise ConfigError('bank must be "plaid" or "teller"')
+    if bank == "teller":
+        raise ConfigError('bank "teller" is no longer supported; use "plaid" (docs/adr/0005)')
+    if bank != "plaid":
+        raise ConfigError('bank must be "plaid"')
     bank_env = raw.get("bank_environment", "production")
     if bank_env not in ("sandbox", "development", "production"):
         raise ConfigError("bank_environment must be sandbox, development or production")
-    sign = raw.get("teller_spending_sign", "negative")
-    if sign not in ("negative", "positive"):
-        raise ConfigError('teller_spending_sign must be "negative" or "positive"')
     account = raw.get("bank_account_id", "")
     if not isinstance(account, str):
         raise ConfigError("bank_account_id must be text")
@@ -120,7 +118,6 @@ def from_dict(raw: dict) -> Config:
         bank=bank,
         bank_environment=bank_env,
         bank_account_id=account,
-        teller_spending_sign=sign,
         ai_monthly_budget_cents=ai_budget,
         send_merchants_to_ai=raw.get("send_merchants_to_ai", True),
         **models,

@@ -1,4 +1,4 @@
-"""`spare enroll --bank plaid` against a fake Plaid. No network."""
+"""`spare enroll` against a fake Plaid. No network."""
 import json
 import pathlib
 import tempfile
@@ -6,7 +6,7 @@ import threading
 import unittest
 import urllib.request
 
-from spare import enroll, enroll_plaid
+from spare import enroll_plaid, localserver
 from spare.core.http import Response
 
 CLIENT, SECRET = "client-123", "secret-do-not-leak"
@@ -102,7 +102,7 @@ class SaveTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             done = threading.Event()
             save = enroll_plaid.make_saver(CLIENT, SECRET, "production", FakePlaid())
-            handler = enroll.make_handler("<html></html>", "right", pathlib.Path(d), done,
+            handler = localserver.make_handler("<html></html>", "right", pathlib.Path(d), done,
                                           out=lambda *_: None, save=save, label="Plaid")
             import http.server
             server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)

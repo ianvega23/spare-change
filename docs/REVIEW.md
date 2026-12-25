@@ -41,7 +41,7 @@ withdrawals happen in the web dashboard). Mitigations: paper keys until go-live,
 secrets, a separate Alpaca account used only for round-ups, alerts on any order without the `spare-` prefix,
 and rotating keys if a run log ever looks wrong.
 
-**Teller (bank data; the original default, now only for existing accounts).** Read-only by default; the access token alone is useless without the
+**Teller (bank data; the original default, since removed: ADR 0005).** Read-only by default; the access token alone is useless without the
 client certificate and private key (mutual TLS). Free tier has undocumented rate limits (429s), which a
 weekly job will never hit. *Risks:* Teller is a small company, so it could change its free tier or shut down;
 Chase can force a re-link; and big banks have started charging data aggregators (JPMorgan did in 2025), which could
