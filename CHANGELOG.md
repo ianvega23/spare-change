@@ -13,6 +13,10 @@ The first release: everything in `docs/PLAN.md` phases 1 to 10. Defaults are dry
 - Banks: Plaid by default (`spare enroll` opens Plaid Link on `127.0.0.1`; the free Trial plan
   covers Chase). The Teller adapter was removed (Teller no longer has a public sign-up: ADR 0005); a
   config with `bank = "teller"` now stops with a clear message.
+- Read-only snapshot for dashboards: `python -m spare snapshot` prints one validated JSON summary
+  (schema v1, `docs/snapshot-v1.md`, ADR 0006) from a state directory or a git ref, and
+  `python -m spare fixtures` writes sample state. It reads only an allowlist of files, never changes
+  `spare/core`, and fails closed with fixed error codes.
 - GitHub Actions jobs `invest`, `brain` and `bot`, each with its own environment and keys, sharing a
   `state` branch.
 - Telegram bot: onboarding, signed Approve/Skip proposals, `/status`, `/pause`, `/resume`, Sunday update.
