@@ -1,0 +1,104 @@
+{
+  "account_alias": null,
+  "alerts": [],
+  "as_of": "2026-03-02",
+  "bank": {
+    "last_reconciliation_at": null,
+    "last_sync_at": null,
+    "status": null,
+    "workflow_run_id": null
+  },
+  "cash_as_of": null,
+  "cash_cents": null,
+  "config": {
+    "alpaca_env": "paper",
+    "bank": "plaid",
+    "broker": "alpaca",
+    "buy_weekday": 0,
+    "dry_run": true,
+    "enabled": true,
+    "live_unlocked": false,
+    "monthly_cap_cents": 20000,
+    "multiplier": 1,
+    "paused": false,
+    "valid": true
+  },
+  "execution_state": null,
+  "freshness": {
+    "stale": true,
+    "stale_reason": "never_run"
+  },
+  "generated_at": "2026-03-02T15:00:00Z",
+  "holdings": [],
+  "invested_month_cents": 0,
+  "invested_total_cents": 0,
+  "last_run": {
+    "age_days": null,
+    "at": null,
+    "day": null,
+    "ok": null,
+    "status": null
+  },
+  "ledger_events": 0,
+  "mode": "demo",
+  "month_room_cents": 20000,
+  "next_buy": {
+    "blockers": [
+      "dry_run",
+      "no_targets",
+      "pot_below_minimum"
+    ],
+    "date": "2026-03-02",
+    "estimate_cents": 0
+  },
+  "pot_basis": "committed",
+  "pot_cents": 0,
+  "producer": {
+    "commit": null,
+    "name": "spare-change",
+    "version": "0.1.0"
+  },
+  "proposals": {
+    "pending_count": null
+  },
+  "reasons": {
+    "account_alias": "not_available_yet",
+    "bank.last_reconciliation_at": "not_available_yet",
+    "bank.last_sync_at": "not_available_yet",
+    "bank.status": "not_available_yet",
+    "bank.workflow_run_id": "not_available_yet",
+    "cash_as_of": "not_available_yet",
+    "cash_cents": "not_available_yet",
+    "execution_state": "not_available_yet",
+    "last_run.age_days": "no_data",
+    "last_run.at": "no_data",
+    "last_run.day": "no_data",
+    "last_run.ok": "no_data",
+    "last_run.status": "no_data",
+    "proposals.pending_count": "no_data",
+    "shadow.value_cents": "no_data",
+    "state_commit": "not_applicable",
+    "valuation.day": "no_data",
+    "valuation.populations_match": "not_available_yet"
+  },
+  "recent_buys": [],
+  "roundups_since_last_buy_cents": 0,
+  "roundups_week_cents": 0,
+  "schema_minor": 0,
+  "schema_version": 1,
+  "shadow": {
+    "comparison_enabled": false,
+    "invested_cents": 0,
+    "value_cents": null
+  },
+  "state_commit": null,
+  "state_source": "fixture",
+  "targets": {
+    "items": [],
+    "status": "none"
+  },
+  "valuation": {
+    "day": null,
+    "populations_match": null
+  }
+}
