@@ -6,14 +6,13 @@ except the Teller Connect flow itself.
 """
 from __future__ import annotations
 
-import html
-import http.server
 import json
-import os
 import secrets
 import threading
-import webbrowser
 from pathlib import Path
+
+from . import localserver
+from .localserver import write_private  # noqa: F401  (re-exported)
 
 CONNECT_JS = "https://cdn.teller.io/connect/connect.js"
 
@@ -58,15 +57,6 @@ def render_page(app_id: str, environment: str, nonce: str, enrollment_id: str | 
                        enrollment=f"enrollmentId: {js(enrollment_id)}," if enrollment_id else "")
 
 
-def write_private(directory: Path, token: str) -> Path:
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    path = directory / "token.txt"
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(token + "\n")
-    return path
-
-
 def save_token(directory: Path, payload: dict) -> Path:
     token = payload.get("accessToken")
     if not isinstance(token, str) or not token or len(token) > 200 or any(c.isspace() for c in token):
@@ -79,65 +69,13 @@ def save_token(directory: Path, payload: dict) -> Path:
 
 def make_handler(page: str, nonce: str, directory: Path, done: threading.Event, out=print,
                  save=save_token, label: str = "Teller"):
-    class Handler(http.server.BaseHTTPRequestHandler):
-        def log_message(self, *args):  # keep tokens and paths out of the terminal log
-            pass
-
-        def _send(self, status: int, body: bytes, ctype: str = "text/plain; charset=utf-8"):
-            self.send_response(status)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def _for_us(self) -> bool:
-            """Only requests addressed to this server. A web page that points its own domain at
-            127.0.0.1 (DNS rebinding) still sends its own name as Host, so it gets nothing."""
-            port = self.server.server_address[1]
-            return self.headers.get("Host", "") in (f"127.0.0.1:{port}", f"localhost:{port}")
-
-        def do_GET(self):
-            if not self._for_us():
-                return self._send(403, b"forbidden")
-            if self.path != "/":
-                return self._send(404, b"not found")
-            self._send(200, page.encode(), "text/html; charset=utf-8")
-
-        def do_POST(self):
-            if not self._for_us() or self.path != "/token" or self.headers.get("X-Spare-Nonce") != nonce:
-                return self._send(403, b"forbidden")
-            try:
-                length = min(int(self.headers.get("Content-Length", "0")), 10_000)
-                path = save(directory, json.loads(self.rfile.read(length)))
-            except (ValueError, json.JSONDecodeError) as e:
-                out(f"Couldn't save the token: {html.escape(str(e))}")
-                return self._send(400, b"bad token")
-            out(f"Saved your {label} access token to {path} (only you can read it).")
-            done.set()  # before replying, so whoever sees the 200 can rely on it
-            self._send(200, b"ok")
-    return Handler
+    return localserver.make_handler(page, nonce, directory, done, out=out, save=save, label=label)
 
 
 def serve(page: str, nonce: str, directory: Path, *, save=save_token, label: str = "Teller",
           port: int = 0, open_browser: bool = True) -> int:
-    """Serve the linking page on 127.0.0.1 until the token is saved (or Ctrl+C)."""
-    done = threading.Event()
-    handler = make_handler(page, nonce, directory, done, save=save, label=label)
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
-    url = f"http://127.0.0.1:{server.server_address[1]}/"
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    print(f"Open {url} to link your bank (Ctrl+C to cancel).")
-    if open_browser:
-        webbrowser.open(url)
-    try:
-        done.wait()
-    except KeyboardInterrupt:
-        print("\nCancelled.")
-        return 1
-    finally:
-        server.shutdown()
-    return 0
+    return localserver.serve(page, nonce, directory, save=save, label=label, port=port,
+                             open_browser=open_browser)
 
 
 def run(app_id: str, environment: str = "development", directory: str = "teller",
