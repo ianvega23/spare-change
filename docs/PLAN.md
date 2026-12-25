@@ -390,8 +390,8 @@ Real Plaid data, Alpaca paper, real Telegram; weekly buys give two paper buys in
 - shadow portfolio and cost tracking populated
 Passing writes `go_live.json`. Then switch to live keys.
 
-**Phase 10: Public adapter, docs and release**
-`broker_public.py` ($5 minimum notional, no paper mode, so it's tested with mocks only), `README.md` that opens with the safety design,
+**Phase 10: docs and release** (this phase originally also added a Public.com adapter, `broker_public.py`; it was removed later, see ADR 0003)
+`README.md` that opens with the safety design,
 the eval table and a 2-minute demo video of onboarding → proposal → Approve → buy (recorded on paper data), `docs/design.md`, ADRs,
 `DISCLAIMER.md`, `PRIVACY.md`, tag `v0.1.0`. *Done when:* someone new runs `python -m spare demo` in under a minute and reaches a
 paper dry run by following the README.

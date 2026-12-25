@@ -1,6 +1,6 @@
 """`spare setup`: a guided first-time setup, run on your computer in your private copy.
 
-It asks which bank and broker you use, writes the safe starting config (dry run, paper), creates
+It asks which bank you use (Alpaca is the only broker), writes the safe starting config (dry run, paper), creates
 the GitHub environments, stores each secret in the one environment whose job needs it, and turns
 the jobs on last. Secrets are typed with echo off and handed to `gh secret set` on stdin: they are
 never printed, logged, written to a file or put on a command line. It's safe to run again: secrets
