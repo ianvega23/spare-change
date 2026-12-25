@@ -36,13 +36,19 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if git ls-remote --exit-code --heads origin state >/dev/null; then
+          # ls-remote exits 0 when the branch exists, 2 when it truly doesn't, anything else on an error.
+          rc=0
+          git ls-remote --exit-code --heads origin state >/dev/null || rc=$?
+          if [ "$rc" -eq 0 ]; then
             git fetch --depth 1 origin state
             git worktree add state FETCH_HEAD
             git -C state switch -c state
-          else
+          elif [ "$rc" -eq 2 ]; then
             echo "No state branch yet: the invest job creates it on its first run."
             exit 0
+          else
+            echo "::error::Could not check whether the state branch exists (git exit $rc)."
+            exit 1
           fi
 
       - name: Allocation review
@@ -70,8 +76,13 @@ jobs:
             echo "Nothing new to record."
           else
             git commit -q -m "brain run $(date -u +%Y-%m-%dT%H:%M)"
+            pushed=0
             for attempt in 1 2 3; do  # another job may have pushed in between
-              git push origin state && break
+              if git push origin state; then pushed=1; break; fi
               git pull --rebase origin state
             done
+            if [ "$pushed" -ne 1 ]; then
+              echo "::error::Could not publish the state branch after 3 tries. This run's result is NOT saved; re-run the brain job."
+              exit 1
+            fi
           fi
