@@ -1,4 +1,4 @@
-"""`spare enroll --bank plaid`: link your bank through Plaid Link on your own computer.
+"""`spare enroll`: link your bank through Plaid Link on your own computer.
 
 1. Asks Plaid for a one-time link token (with your client id and secret).
 2. Serves a page on 127.0.0.1 only that opens Plaid Link; you sign in to your bank there.

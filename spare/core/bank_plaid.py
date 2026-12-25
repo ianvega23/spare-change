@@ -1,4 +1,4 @@
-"""Plaid adapter, the fallback bank source. Standard library only, same interface as Teller.
+"""Plaid adapter, the bank source. Standard library only.
 
 Uses POST /transactions/get with start_date/end_date and offset paging. Plaid's convention is
 positive amount = money out, which matches ours. Amounts are JSON numbers, so they're parsed

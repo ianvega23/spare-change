@@ -1,4 +1,4 @@
-"""`spare enroll --bank plaid` against a fake Plaid. No network."""
+"""`spare enroll` against a fake Plaid. No network."""
 import json
 import pathlib
 import tempfile

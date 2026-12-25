@@ -32,14 +32,11 @@ class Secret:
     name: str
     env: str
     prompt: str
-    kind: str = "text"  # text | file (the file's contents) | generated
+    kind: str = "text"  # text | generated
 
 
 # Each secret lives only in the environment of the job that uses it (docs/PLAN.md section 6).
 BANK_SECRETS = {
-    "teller": [Secret("TELLER_ACCESS_TOKEN", "money", "Teller access token (from `spare enroll`)"),
-               Secret("TELLER_CERT_PEM", "money", "Path to your Teller certificate.pem", "file"),
-               Secret("TELLER_KEY_PEM", "money", "Path to your Teller private_key.pem", "file")],
     "plaid": [Secret("PLAID_CLIENT_ID", "money", "Plaid client id"),
               Secret("PLAID_SECRET", "money", "Plaid Production secret"),
               Secret("PLAID_ACCESS_TOKEN", "money", "Plaid access token (from `spare enroll`)")],
@@ -150,16 +147,8 @@ class GitHub:
         self.gh("variable", "set", name, "--body", value, "--repo", self.repo)
 
 
-# Files that `spare enroll` and the Teller dashboard leave in teller/, offered as defaults.
-DEFAULT_FILES = {"PLAID_ACCESS_TOKEN": Path("plaid", "token.txt"),
-                 "TELLER_ACCESS_TOKEN": Path("teller", "token.txt"),
-                 "TELLER_CERT_PEM": Path("teller", "certificate.pem"),
-                 "TELLER_KEY_PEM": Path("teller", "private_key.pem")}
-
-
-def clean_path(text: str) -> Path:
-    """A pasted path: Windows "Copy as path" adds quotes, and drag-and-drop may too."""
-    return Path(text.strip().strip('"').strip("'")).expanduser()
+# The file `spare enroll` leaves in plaid/, offered as the default.
+DEFAULT_FILES = {"PLAID_ACCESS_TOKEN": Path("plaid", "token.txt")}
 
 
 def read_value(secret: Secret, ask_secret: Ask, ask: Ask, base: Path = Path(".")) -> str:
@@ -169,17 +158,6 @@ def read_value(secret: Secret, ask_secret: Ask, ask: Ask, base: Path = Path(".")
     if secret.kind == "text" and default is not None and default.is_file():
         if yes(ask, f"  Use the token saved in {DEFAULT_FILES[secret.name]}?", True):
             return default.read_text(encoding="utf-8").strip()
-    if secret.kind == "file":
-        hint = f" (Enter for {DEFAULT_FILES[secret.name]})" if default is not None and default.is_file() else ""
-        answer = ask(f"{secret.prompt}{hint}: ")
-        path = default if hint and not answer.strip() else clean_path(answer)
-        try:
-            text = path.read_text(encoding="utf-8")
-        except OSError as e:
-            raise SetupError(f"can't read {path}: {e.strerror}") from None
-        if "-----BEGIN" not in text:
-            raise SetupError(f"{path} doesn't look like a PEM file")
-        return text
     value = ""
     while not value.strip():
         value = ask_secret(f"{secret.prompt} (hidden): ")
@@ -218,7 +196,7 @@ def run(state_dir: str, *, ask: Ask = input, ask_secret: Ask = getpass.getpass,
         return 1
     out(f"Repository: {gh.repo} (private)\n")
 
-    bank = choose(ask, "Bank link", ("plaid", "teller"), "plaid")
+    bank = "plaid"  # the only supported bank
     broker = "alpaca"  # the only supported broker
     ai = yes(ask, "Use Claude for the weekly allocation review and summary (about $0.05 a week)?", True)
     choices = {"bank": bank, "broker": broker}
@@ -265,8 +243,7 @@ def run(state_dir: str, *, ask: Ask = input, ask_secret: Ask = getpass.getpass,
     out("\nNext:")
     steps = []
     if not DEFAULT_FILES[f"{bank.upper()}_ACCESS_TOKEN"].is_file():
-        how = "python -m spare enroll" + (" --app-id app_..." if bank == "teller" else "")
-        steps.append(f"Link your bank: {how} (then run setup again to store the token)")
+        steps.append("Link your bank: python -m spare enroll (then run setup again to store the token)")
     steps.append("Onboard over Telegram: python -m spare onboard (your goals, multiplier, buy day, cap)")
     steps.append("Check everything: python -m spare doctor")
     steps.append("Run Actions > invest > Run workflow once and read the result with python -m spare status")

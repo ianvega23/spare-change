@@ -1,4 +1,4 @@
-"""The bank interface. Teller (default) and Plaid adapters implement it."""
+"""The bank interface. The Plaid adapter implements it."""
 from __future__ import annotations
 
 from typing import Protocol

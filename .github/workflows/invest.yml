@@ -48,22 +48,9 @@ jobs:
             exit 1
           fi
 
-      - name: Write the Teller certificate to a private temp folder (Teller users only; empty with Plaid)
-        env:
-          TELLER_CERT_PEM: ${{ secrets.TELLER_CERT_PEM }}
-          TELLER_KEY_PEM: ${{ secrets.TELLER_KEY_PEM }}
-        run: |
-          umask 077
-          dir="$RUNNER_TEMP/teller"; mkdir -p "$dir"
-          printf '%s\n' "$TELLER_CERT_PEM" > "$dir/certificate.pem"
-          printf '%s\n' "$TELLER_KEY_PEM" > "$dir/private_key.pem"
-          echo "TELLER_CERT=$dir/certificate.pem" >> "$GITHUB_ENV"
-          echo "TELLER_KEY=$dir/private_key.pem" >> "$GITHUB_ENV"
-
       - name: Invest
         env:
           SPARE_STATE_DIR: state
-          TELLER_ACCESS_TOKEN: ${{ secrets.TELLER_ACCESS_TOKEN }}
           PLAID_CLIENT_ID: ${{ secrets.PLAID_CLIENT_ID }}
           PLAID_SECRET: ${{ secrets.PLAID_SECRET }}
           PLAID_ACCESS_TOKEN: ${{ secrets.PLAID_ACCESS_TOKEN }}
@@ -92,7 +79,3 @@ jobs:
               exit 1
             fi
           fi
-
-      - name: Remove the certificate
-        if: always()
-        run: rm -rf "$RUNNER_TEMP/teller"
