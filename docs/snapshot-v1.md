@@ -154,3 +154,26 @@ show one in a screenshot, or use one as a public demo (the public demo uses fixt
 `dry_run`, `relink` (an alert), `incompatible` (schema_version 2, the unsupported-major case; fails
 validation on purpose). All use mode `demo`, state_source `fixture`, and are hand-built values
 that satisfy the cross-field rules above.
+
+## Running the exporter (D2 to D4)
+
+- `python -m spare fixtures --out DIR --scenario healthy|empty|stale|paused|dry_run|relink` writes a
+  synthetic state directory in the real formats. With `--fixture` the exporter labels it
+  `state_source: fixture`, `mode: demo`, and `generated_at` is `<as_of>T15:00:00Z`, so the output is
+  byte-for-byte the golden of the same name (as_of 2026-03-04, except `empty`: 2026-03-02).
+- `python -m spare snapshot --state-dir DIR [--fixture] [--as-of DATE]` or
+  `--state-ref REF --repo PATH [--expected-remote OWNER/REPO | env SPARE_EXPECTED_REMOTE] [--fetch]`.
+  `--fetch` needs a ref like `origin/state`. `--schema` prints the contract (keys, enums, nullable paths).
+- Read allowlist: `ledger.jsonl flags.json config.toml targets.json valuation.json last_run.json
+  go_live.json shadow.jsonl` and `proposals/*.json`. `shadow.jsonl` is included because the shadow
+  value needs VTI's price at each buy. Caps: ledger 32 MiB and 100,000 events, shadow 4 MiB, proposals
+  64 KiB each (500 files), everything else 256 KiB.
+- Errors: stderr is exactly `{"error": "<code>"}`. Exit 2 `usage`, 3 `state_empty` / `state_unreadable`,
+  4 `remote_mismatch`, 5 `self_validation_failed`, 6 `git_unavailable` and `fetch_failed`.
+  Any unexpected exception is `state_unreadable`; there is never a traceback.
+- A ledger buy whose symbol is not in `config.load_universe()` makes the whole export
+  `state_unreadable` (fail closed) rather than hiding money from `invested_total_cents`.
+- `recent_buys` is the last 10 buy events (not only the last batch), same-day rows ordered by symbol.
+  The goldens healthy, stale, paused and relink were extended from 5 to 10 rows for this reason: their
+  invested totals need three weekly buys, so the ledger behind them holds 15 buy events.
+- A pending proposal counts when `status` is `pending` and `expires_at` is after 00:00 UTC of `as_of`.

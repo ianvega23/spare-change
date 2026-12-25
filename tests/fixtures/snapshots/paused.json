@@ -145,6 +145,41 @@
       "fill_state": null,
       "symbol": "VXUS",
       "voided": false
+    },
+    {
+      "cents": 800,
+      "date": "2026-02-23",
+      "fill_state": null,
+      "symbol": "BND",
+      "voided": false
+    },
+    {
+      "cents": 600,
+      "date": "2026-02-23",
+      "fill_state": null,
+      "symbol": "SGOV",
+      "voided": false
+    },
+    {
+      "cents": 400,
+      "date": "2026-02-23",
+      "fill_state": null,
+      "symbol": "VNQ",
+      "voided": false
+    },
+    {
+      "cents": 1400,
+      "date": "2026-02-23",
+      "fill_state": null,
+      "symbol": "VTI",
+      "voided": false
+    },
+    {
+      "cents": 800,
+      "date": "2026-02-23",
+      "fill_state": null,
+      "symbol": "VXUS",
+      "voided": false
     }
   ],
   "roundups_since_last_buy_cents": 1275,
