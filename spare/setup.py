@@ -1,6 +1,6 @@
 """`spare setup`: a guided first-time setup, run on your computer in your private copy.
 
-It asks which bank and broker you use, writes the safe starting config (dry run, paper), creates
+It asks which bank you use (Alpaca is the only broker), writes the safe starting config (dry run, paper), creates
 the GitHub environments, stores each secret in the one environment whose job needs it, and turns
 the jobs on last. Secrets are typed with echo off and handed to `gh secret set` on stdin: they are
 never printed, logged, written to a file or put on a command line. It's safe to run again: secrets
@@ -47,7 +47,6 @@ BANK_SECRETS = {
 BROKER_SECRETS = {
     "alpaca": [Secret("APCA_API_KEY_ID", "money", "Alpaca PAPER key id (starts with PK)"),
                Secret("APCA_API_SECRET_KEY", "money", "Alpaca PAPER secret key")],
-    "public": [Secret("PUBLIC_SECRET_KEY", "money", "Public API secret key (Settings > API)")],
 }
 TELEGRAM_SECRETS = [Secret("TELEGRAM_BOT_TOKEN", "telegram", "Telegram bot token from @BotFather"),
                     Secret("TELEGRAM_CHAT_ID", "telegram", "Your Telegram chat id (`spare telegram-chat-id`)"),
@@ -220,10 +219,7 @@ def run(state_dir: str, *, ask: Ask = input, ask_secret: Ask = getpass.getpass,
     out(f"Repository: {gh.repo} (private)\n")
 
     bank = choose(ask, "Bank link", ("plaid", "teller"), "plaid")
-    broker = choose(ask, "Broker", ("alpaca", "public"), "alpaca")
-    if broker == "public":
-        out("  Public has no paper account, so every Public order is real money. You'll run dry for two\n"
-            "  weeks first, and orders stay locked until the go-live checklist passes.")
+    broker = "alpaca"  # the only supported broker
     ai = yes(ask, "Use Claude for the weekly allocation review and summary (about $0.05 a week)?", True)
     choices = {"bank": bank, "broker": broker}
     if not ai:

@@ -55,8 +55,7 @@ def is_buy_day(day: date, buy_weekday: int, last_buy: date | None) -> bool:
 def buy_amount(pot_cents: int, monthly_cap_cents: int, invested_this_month_cents: int,
                min_order_cents: int = MIN_ORDER_CENTS) -> int:
     """How much to buy on a buy day: the whole pot (this week's round-ups plus anything carried
-    over), clamped to what's left of the monthly cap. Under the broker's minimum order ($1 on
-    Alpaca, $5 on Public) it waits for next week."""
+    over), clamped to what's left of the monthly cap. Under the broker's minimum order ($1 on Alpaca) it waits for next week."""
     room = max(0, monthly_cap_cents - invested_this_month_cents)
     amount = min(pot_cents, room)
     return amount if amount >= max(MIN_ORDER_CENTS, min_order_cents) else 0

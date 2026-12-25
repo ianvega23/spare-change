@@ -8,8 +8,8 @@ The first release: everything in `docs/PLAN.md` phases 1 to 10. Defaults are dry
   monthly cap, split toward the targets with new money only, append-only ledger, idempotent orders.
 - Guardrails in plain code: allowlist of 15 ETFs, opt-in S&P 500 stocks (`allowlist/sp500.csv`),
   per-holding and total caps, small vs big changes, no selling.
-- Brokers: Alpaca (paper and live) and Public (live only, $5 minimum, orders locked behind the
-  go-live gate).
+- Broker: Alpaca (paper and live). The Public.com adapter was removed; a config with
+  `broker = "public"` now stops with a clear message.
 - Banks: Plaid by default (`spare enroll` opens Plaid Link on `127.0.0.1`; the free Trial plan
   covers Chase). Teller over mutual TLS stays for existing Teller accounts, since Teller no longer
   has a public sign-up (ADR 0005).

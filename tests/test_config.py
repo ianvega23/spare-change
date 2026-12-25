@@ -41,6 +41,15 @@ class ConfigTests(TempDirCase):
             with self.subTest(raw=raw), self.assertRaises(ConfigError):
                 from_dict(raw)
 
+    def test_public_broker_is_gone_with_a_clear_message(self):
+        with self.assertRaisesRegex(ConfigError, "no longer supported"):
+            from_dict({"broker": "public"})
+        with self.assertRaises(ConfigError):
+            from_dict({"broker": "something-else"})
+        with self.assertRaises(ConfigError):
+            from_dict({"public_account_id": "abc"})  # the setting no longer exists
+        self.assertEqual(from_dict({"broker": "alpaca"}).broker, "alpaca")
+
     def test_tighter_limits_allowed(self):
         cfg = from_dict({"limits": {"max_etf_weight": 0.25, "min_holdings": 6}})
         self.assertEqual(cfg.limits.max_etf_weight, 0.25)

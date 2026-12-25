@@ -1,5 +1,7 @@
 # Review: architecture, safety, and broker choice (2026-11-24)
 
+> Historical: this review recommended adding a Public adapter as a second broker. That adapter was later removed; Alpaca is the only broker (ADR 0003).
+
 Written for plan v2 (`PLAN-v2.md`); still applies to the final plan v3 (`PLAN.md`). The original plan is `PLAN-v1.md`.
 
 ## 1. Verdict in one paragraph
