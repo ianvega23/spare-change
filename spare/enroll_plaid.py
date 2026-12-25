@@ -16,7 +16,7 @@ from pathlib import Path
 
 from .core.bank_plaid import BASE_URLS
 from .core.http import NetworkError, Transport, make_transport
-from .enroll import serve, write_private
+from .localserver import serve, write_private
 
 LINK_JS = "https://cdn.plaid.com/link/v2/stable/link-initialize.js"
 CLIENT_USER_ID = "spare-change-owner"  # one person per copy; Plaid only needs it to be stable
