@@ -24,3 +24,6 @@ The first release: everything in `docs/PLAN.md` phases 1 to 10. Defaults are dry
   that locks `main` so the `bot` and `brain` jobs can't change the code the `invest` job runs.
 - `spare enroll` answers only requests addressed to `127.0.0.1`/`localhost` (blocks DNS rebinding).
 - `python -m spare doctor`: checks the setup without touching money.
+- Workflows no longer lose the state branch quietly: a push that fails three times now fails the job
+  with an error naming what may be unpublished, and a failed `git ls-remote` (network or auth) is an
+  error instead of being read as "no state branch yet".
