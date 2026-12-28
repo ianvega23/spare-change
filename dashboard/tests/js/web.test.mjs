@@ -157,6 +157,8 @@ test("shadow section only when comparison is enabled", () => {
   assert.doesNotMatch(text(R.renderHoldings(snap)), /Shadow VTI/);
   snap.shadow.comparison_enabled = true;
   snap.shadow.value_cents = null;
+  assert.doesNotMatch(text(R.renderHoldings(snap)), /Shadow VTI/); // enabled, but positions not confirmed to match
+  snap.valuation.populations_match = true;
   const s = text(R.renderHoldings(snap));
   assert.match(s, /Shadow VTI/);
   assert.match(s, /Value\s*Unknown/);
@@ -172,6 +174,14 @@ test("allocation chart is built from the template with integer coordinates", () 
   }
   const svg = findAll(tree, (e) => e.tagName === "svg")[0];
   assert.match(svg.getAttribute("aria-label"), /^Committed: BND 20%/);
+});
+
+test("activity: recent buys appear in the wide table and the narrow stacked list", () => {
+  const snap = golden("healthy");
+  const s = text(R.renderActivity(snap));
+  for (const b of snap.recent_buys) {
+    assert.equal(s.split(b.symbol).length - 1, 2, `${b.symbol} should be in the table and in the list`);
+  }
 });
 
 test("activity: buys, voided mark, last run, empty states", () => {
@@ -366,4 +376,141 @@ test("dom helper only allows in-page href values", async () => {
   for (const bad of ["https://evil.example", "javascript:alert(1)", "//evil.example", "/x", "", " #/x", "data:text/html,x"]) {
     assert.throws(() => h("a", { href: bad }), /href/, bad);
   }
+});
+
+// ---------------------------------------------------------------- dashboard polish
+
+test("overview lead: health, pot, round-ups, multiplier and next eligible day come first", () => {
+  const s = text(R.renderOverview(golden("healthy"), null, NOW));
+  assert.match(s, /At a glance/);
+  assert.match(s, /No problems reported/);
+  assert.match(s, /Waiting to be invested \(the pot\)\$12\.75/);
+  assert.match(s, /Round-ups this week\$12\.75/);
+  assert.match(s, /Since last buy\$12\.75/);
+  assert.match(s, /Round-up multiplier2x \(read-only\)/);
+  assert.match(s, /Next eligible dayMon 9 Mar 2026/);
+  assert.match(s, /Held back byAlready bought this week/);
+  assert.ok(s.indexOf("At a glance") < s.indexOf("Execution state"));
+});
+
+test("health summary never says all clear when something is wrong or unknown", () => {
+  const base = golden("healthy");
+  assert.equal(R.healthSummary(base).label, "No problems reported");
+  assert.equal(R.healthSummary(golden("stale")).label, "Needs attention");
+  assert.equal(R.healthSummary(golden("relink")).label, "Needs attention");
+  assert.equal(R.healthSummary({ ...base, config: { ...base.config, valid: false } }).label, "Needs attention");
+  assert.equal(R.healthSummary({ ...base, last_run: { ...base.last_run, ok: false } }).label, "Needs attention");
+  assert.equal(R.healthSummary({ ...base, execution_state: "outcome_unknown" }).label, "Needs attention");
+  assert.equal(R.healthSummary({ ...base, execution_state: "awaiting_reconciliation" }).label, "Needs attention");
+  assert.equal(R.healthSummary({ ...base, execution_state: "partially_completed" }).label, "Needs attention");
+  assert.equal(R.healthSummary({ ...base, freshness: { stale: null, stale_reason: null } }).label, "Health unknown");
+  assert.equal(R.healthSummary({ ...base, config: {} }).label, "Health unknown");
+});
+
+test("overview: unknown blockers, multiplier and dates are Unknown, never none or zero", () => {
+  const base = golden("healthy");
+  const snap = { ...base, next_buy: { blockers: null, date: null, estimate_cents: null }, config: { ...base.config, multiplier: null } };
+  const s = text(R.renderOverview(snap, null, NOW));
+  assert.match(s, /Next eligible dayUnknown/);
+  assert.match(s, /Held back byUnknown/);
+  assert.match(s, /Round-up multiplierUnknown/);
+  assert.doesNotMatch(s, /Nothing in the snapshot blocks it/);
+  const none = { ...base, next_buy: { blockers: [], date: "2026-03-09", estimate_cents: 0 } };
+  assert.match(text(R.renderOverview(none, null, NOW)), /Nothing in the snapshot blocks it/);
+});
+
+test("first run: empty ledger explains itself and points at the setup guide", () => {
+  const s = text(R.renderOverview(golden("empty"), null, NOW));
+  assert.match(s, /First run/);
+  assert.match(s, /setup guide/);
+  assert.match(s, /No round-ups yet/);
+  assert.match(s, /Needs attention/);
+  assert.match(s, /never run/);
+  assert.doesNotMatch(text(R.renderOverview(golden("healthy"), null, NOW)), /First run/);
+});
+
+test("partial data: unavailable values are counted and linked to Health", () => {
+  const tree = R.renderOverview(golden("healthy"), null, NOW);
+  assert.match(text(tree), /12 values are not available yet and shown as Unknown/);
+  const links = findAll(tree, (e) => e.tagName === "a");
+  assert.equal(links.length, 1);
+  assert.equal(links[0].getAttribute("href"), "#/health");
+  assert.doesNotMatch(text(R.renderOverview({ ...golden("healthy"), reasons: {} }, null, NOW)), /not available yet and shown/);
+});
+
+test("freshness: each datum with its own timestamp shows its age", () => {
+  const snap = { ...golden("healthy"), cash_cents: 52310, cash_as_of: "2026-03-04T14:00:00Z" };
+  const o = text(R.renderOverview(snap, null, NOW));
+  assert.match(o, /Snapshot made 4 Mar 2026, 15:00 UTC \(5 minutes ago\)/);
+  assert.match(o, /As of 4 Mar 2026, 14:00 UTC \(1 hour ago\)/);
+  assert.match(text(R.renderActivity(snap, null, NOW)), /When4 Mar 2026, 14:05 UTC \(1 hour ago\)/);
+  const hl = text(R.renderHealth(snap, env(snap), NOW));
+  assert.match(hl, /Snapshot generated4 Mar 2026, 15:00 UTC \(5 minutes ago\)/);
+  assert.match(hl, /Fetched by this site4 Mar 2026, 15:00 UTC \(5 minutes ago\)/);
+  assert.match(hl, /Broker cash as of4 Mar 2026, 14:00 UTC \(1 hour ago\)/);
+  assert.match(text(R.renderHealth(golden("healthy"), env(golden("healthy")), NOW)), /Broker cash as ofUnknown/);
+  assert.doesNotMatch(text(R.renderHealth({ ...snap, cash_as_of: "garbage" }, env(snap), NOW)), /garbage|undefined/);
+});
+
+test("stale looks different from error and from empty, and says what to do next", () => {
+  const stale = R.renderNotices(env(golden("stale")), NOW)[0];
+  assert.match(stale.getAttribute("class"), /notice-warn/);
+  assert.match(text(stale), /Next step: check that the invest job is still running/);
+  const err = R.renderError({ code: "timeout" });
+  assert.ok(findAll(err, (e) => /notice-danger/.test(e.getAttribute("class") || "")).length > 0);
+  assert.match(text(R.renderOverview(golden("empty"), null, NOW)), /First run/);
+  for (const r of ["never_run", "run_old", "run_failed", "paused"]) assert.ok(copy.STALE_NEXT[r], r);
+});
+
+test("health: what this dashboard cannot do", () => {
+  const s = text(R.renderHealth(golden("healthy"), env(golden("healthy")), NOW));
+  assert.match(s, /What this dashboard cannot do/);
+  assert.match(s, /read-only/);
+  assert.match(s, /no bank or broker keys/);
+  assert.match(s, /cannot place orders/);
+  assert.match(s, /cannot change your limits/);
+  assert.match(s, /cannot approve or skip/);
+});
+
+test("holdings drift is text plus a shape, over and under are distinct", () => {
+  const snap = golden("healthy");
+  snap.holdings[0].committed_bps = 2250; // BND over by 2.5 pts
+  snap.holdings[1].committed_bps = 1400; // SGOV under by 1 pt
+  const tree = R.renderHoldings(snap);
+  const s = text(tree);
+  assert.match(s, /\+2\.5 pts, over target/);
+  assert.match(s, /-1 pt, under target/);
+  assert.match(s, /0 pts, on target/);
+  const drifts = findAll(tree, (e) => /\bdrift\b/.test(e.getAttribute("class") || ""));
+  assert.ok(drifts.length >= 5);
+  const shapes = new Set();
+  for (const d of drifts) for (const sh of findAll(d, (e) => /shape-/.test(e.getAttribute("class") || ""))) shapes.add(sh.getAttribute("class"));
+  assert.equal(shapes.size, 3);
+});
+
+test("holdings drift is Unknown when either side is unknown", () => {
+  const snap = golden("healthy");
+  snap.holdings[0].target_bps = null;
+  const tree = R.renderHoldings(snap);
+  const drifts = findAll(tree, (e) => /\bdrift\b/.test(e.getAttribute("class") || ""));
+  assert.equal(drifts.length, 8); // 4 other rows, table and cards
+  assert.match(text(tree), /Drift\s*Unknown/);
+});
+
+test("legend names each symbol with its share, not just a colour", () => {
+  assert.match(text(R.renderHoldings(golden("healthy"))), /BND 20%SGOV 15%VNQ 10%VTI 35%VXUS 20%/);
+});
+
+test("screens table passes env and time through to every screen", () => {
+  const snap = golden("healthy");
+  for (const route of ["/", "/holdings", "/activity", "/health"]) {
+    const t = R.SCREENS[route].render(snap, env(snap), NOW);
+    assert.doesNotMatch(text(t), /undefined|NaN|\[object|\bnull\b/, route);
+  }
+});
+
+test("plain wording: no hype or forecast words on any screen", () => {
+  const snap = golden("healthy");
+  const all = ["/", "/holdings", "/activity", "/health"].map((r) => text(R.SCREENS[r].render(snap, env(snap), NOW))).join(" ");
+  assert.doesNotMatch(all, /\b(amazing|supercharge|boost|unlock|seamless|growth|returns?|gains?|profit)\b/i);
 });

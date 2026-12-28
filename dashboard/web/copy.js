@@ -53,6 +53,14 @@ export const STALE_REASONS = {
   paused: "Investing is paused.",
 };
 
+// What to do about each stale reason. The site cannot fix any of these itself.
+export const STALE_NEXT = {
+  never_run: "run the invest job once in your private copy, then press Refresh.",
+  run_old: "check that the invest job is still running in your private copy, then press Refresh.",
+  run_failed: "read the failed run's log in your private copy's GitHub Actions, then press Refresh.",
+  paused: "to resume, change it in your spare-change settings. This site cannot.",
+};
+
 export const EXECUTION_STATES = {
   idle: "Idle",
   pending_submission: "Order pending submission",
