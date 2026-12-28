@@ -2,7 +2,7 @@
 // Rules: null is never shown as zero; execution_state null is never shown as idle; money comes from integer
 // cents through format.js. Nothing here calculates money; the one derived figure is the drift label,
 // a display-only subtraction of two bps values the snapshot already holds.
-import { h, setAttrs, cloneTemplate } from "./dom.js";
+import { h, setAttrs, cloneTemplate, replaceChildren } from "./dom.js";
 import {
   UNKNOWN, isInt, formatCents, formatCentsShort, formatBps, formatDriftBps, formatDate, formatTimestamp,
   formatAge, formatDays, formatCount, weekdayName, secondsSince,
@@ -10,6 +10,8 @@ import {
 import {
   CAVEAT, MODES, MODE_UNKNOWN, BLOCKERS, ALERTS, RUN_STATUSES, STALE_REASONS, EXECUTION_STATES, NULL_REASONS,
   STATE_SOURCES, FILL_STATES, STALE_NEXT, TX_STATUS, TX_STATUS_UNKNOWN, TX_LEGEND, errorInfo, lookup,
+  CONNECT_NOTICE, CONNECT_SECRETS_NOTE, CONNECT_LINK_UNREPORTED, CONNECT_SECRET_NAMES, CONNECT_STEPS, COPY_DONE,
+  COPY_FALLBACK, BANK_NAMES, BANK_STATUS, TARGETS_STATUS, BROKER_NAMES, ALPACA_ENVS,
 } from "./copy.js";
 
 export const PAGE_AGE_NOTICE_S = 600;
@@ -537,6 +539,135 @@ export function renderTransactions(snap) {
   return h("div", { class: "page" }, ...parts);
 }
 
+// ---------------------------------------------------------------- Connect
+
+// Read-only. Every row is built from snapshot fields; nothing here starts a process or makes a request.
+// A reported value is evidence, never proof: no row says a link or a key works.
+function unknownWhy(snap, path) {
+  const why = reason(snap, path);
+  return h("span", null, value(UNKNOWN), why ? h("span", { class: "muted" }, ` (${why})`) : null);
+}
+
+function newestPurchase(snap) {
+  const weeks = snap.transactions && Array.isArray(snap.transactions.weeks) ? snap.transactions.weeks : null;
+  if (weeks === null) return null;
+  let best = null;
+  for (const w of weeks) {
+    for (const r of w && Array.isArray(w.rows) ? w.rows : []) {
+      if (r && typeof r.date === "string" && formatDate(r.date) !== UNKNOWN && (best === null || r.date > best)) best = r.date;
+    }
+  }
+  return best;
+}
+
+function bankRows(snap) {
+  const cfg = snap.config || {};
+  const alerts = Array.isArray(snap.alerts) ? snap.alerts : [];
+  const status = snap.bank ? snap.bank.status : null;
+  const reported = lookup(BANK_STATUS, status);
+  let link;
+  if (alerts.some((a) => a && a.code === "relink") || status === "relink_required") link = chip("warn", "triangle", "Relink needed");
+  else if (reported) link = reported;
+  else link = CONNECT_LINK_UNREPORTED;
+  const events = snap.ledger_events;
+  const newest = newestPurchase(snap);
+  const hasWeeks = snap.transactions && Array.isArray(snap.transactions.weeks);
+  return [
+    ...pair("Bank", lookup(BANK_NAMES, cfg.bank) || unknownWhy(snap, "config.bank")),
+    ...pair("Link status", link),
+    ...pair("Ledger events recorded", isInt(events) ? (events === 0 ? "None yet" : formatCount(events)) : unknownWhy(snap, "ledger_events")),
+    ...pair("Newest purchase shown", newest ? formatDate(newest) : (hasWeeks ? "None shown" : unknownWhy(snap, "transactions"))),
+  ];
+}
+
+function brokerRows(snap) {
+  const cfg = snap.config || {};
+  const buys = Array.isArray(snap.recent_buys) ? snap.recent_buys : null;
+  const dry = cfg.dry_run === true ? "On" : cfg.dry_run === false ? "Off" : null;
+  return [
+    ...pair("Broker", lookup(BROKER_NAMES, cfg.broker) || unknownWhy(snap, "config.broker")),
+    ...pair("Account type", lookup(ALPACA_ENVS, cfg.alpaca_env) || unknownWhy(snap, "config.alpaca_env")),
+    ...pair("Mode", modeInfo(snap).label),
+    ...pair("Dry run", dry || unknownWhy(snap, "config.dry_run")),
+    ...pair("Buys recorded", buys === null ? unknownWhy(snap, "recent_buys") : buys.length > 0 ? "At least one buy is recorded" : "No buys recorded yet"),
+  ];
+}
+
+function runRows(snap, nowMs) {
+  const lr = snap.last_run || {};
+  const fresh = snap.freshness || {};
+  const ran = typeof lr.at === "string";
+  return [
+    ...pair("Last run", ran ? stampWithAge(lr.at, nowMs) : "No run recorded yet"),
+    ...pair("Run status", ran ? (lookup(RUN_STATUSES, lr.status) || UNKNOWN) : UNKNOWN),
+    ...pair("Run result", lr.ok === true ? "Finished without error" : lr.ok === false ? "Finished with an error" : UNKNOWN),
+    ...pair("Freshness", fresh.stale === true ? (lookup(STALE_REASONS, fresh.stale_reason) || "Stale")
+      : fresh.stale === false ? "Fresh" : UNKNOWN),
+  ];
+}
+
+function targetsRows(snap) {
+  const t = snap.targets || {};
+  return [
+    ...pair("Targets", lookup(TARGETS_STATUS, t.status) || unknownWhy(snap, "targets.status")),
+    ...pair("Next buy held back by", blockersNode(snap.next_buy || {})),
+  ];
+}
+
+// Copy button. The clipboard is touched only on click. If it is missing or refuses, the command stays selectable
+// and the message says so. The result goes to an aria-live region so it is announced.
+function copyControl(command) {
+  const code = h("code", { class: "cmd" }, command);
+  const live = h("span", { class: "copy-status muted", "aria-live": "polite" });
+  const btn = h("button", { type: "button", class: "btn btn-quiet", "aria-label": `Copy command: ${command}` }, "Copy");
+  const fallback = () => {
+    replaceChildren(live, COPY_FALLBACK);
+    try {
+      const sel = globalThis.getSelection && globalThis.getSelection();
+      if (sel && globalThis.document.createRange) {
+        const range = globalThis.document.createRange();
+        range.selectNodeContents(code);
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+    } catch { /* selecting is a courtesy only */ }
+  };
+  btn.addEventListener("click", () => {
+    const clip = globalThis.navigator && globalThis.navigator.clipboard;
+    if (!clip || typeof clip.writeText !== "function") { fallback(); return; }
+    let done;
+    try { done = clip.writeText(command); } catch { fallback(); return; }
+    Promise.resolve(done).then(() => replaceChildren(live, COPY_DONE), fallback);
+  });
+  return h("div", { class: "cmd-row" }, code, btn, live);
+}
+
+function stepItem(s) {
+  return h("li", null, h("p", { class: "step-title" }, s.title), h("p", null, s.text), s.command ? copyControl(s.command) : null);
+}
+
+export function renderConnect(snap, env, nowMs = Date.now()) {
+  const s = snap || {};
+  return h("div", { class: "page" },
+    pageHeading("Connect"),
+    h("div", { class: "notice notice-info" },
+      h("span", { class: "shape shape-diamond", "aria-hidden": "true" }),
+      h("div", { class: "notice-body" }, h("p", { class: "notice-title" }, CONNECT_NOTICE))),
+    panel("Where things stand",
+      h("p", { class: "muted" }, "Read from the latest snapshot. These rows show what was recorded, not whether a link or key works."),
+      h("h3", { class: "row-group" }, "Bank"), h("dl", { class: "facts" }, ...bankRows(s)),
+      h("h3", { class: "row-group" }, "Broker"), h("dl", { class: "facts" }, ...brokerRows(s)),
+      h("h3", { class: "row-group" }, "Run"), h("dl", { class: "facts" }, ...runRows(s, nowMs)),
+      h("h3", { class: "row-group" }, "Targets"), h("dl", { class: "facts" }, ...targetsRows(s))),
+    panel("Secrets",
+      h("p", null, CONNECT_SECRETS_NOTE),
+      h("p", { class: "muted" }, "Secret names in the money environment:"),
+      h("ul", { class: "chips" }, ...CONNECT_SECRET_NAMES.map((n) => h("li", null, h("code", null, n))))),
+    panel("Steps",
+      h("p", { class: "muted" }, "Run these in a terminal on this computer. The commands are fixed text."),
+      h("ol", { class: "steps connect-steps" }, ...CONNECT_STEPS.map(stepItem))));
+}
+
 // ---------------------------------------------------------------- Health
 
 export function renderHealth(snap, env, nowMs) {
@@ -597,6 +728,7 @@ export const SCREENS = {
   "/holdings": { title: "Holdings", render: (snap) => renderHoldings(snap) },
   "/activity": { title: "Activity", render: (snap, env, nowMs) => renderActivity(snap, env, nowMs) },
   "/transactions": { title: "Transactions", render: (snap) => renderTransactions(snap) },
+  "/connect": { title: "Connect", render: (snap, env, nowMs) => renderConnect(snap, env, nowMs) },
   "/health": { title: "Health", render: (snap, env, nowMs) => renderHealth(snap, env, nowMs) },
 };
 

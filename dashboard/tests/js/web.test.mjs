@@ -622,3 +622,159 @@ test("transactions: a merchant outside the allowed characters shows Unknown, and
   const big = text(R.renderTransactions(many));
   assert.equal(big.split("Corner Bakery Demo").length - 1 <= 8 * 100 * 2, true);
 });
+
+// ---------------------------------------------------------------- Connect
+
+const FIXTURES = ["healthy", "empty", "stale", "paused", "dry_run", "relink", "transactions"];
+
+test("connect: renders for every fixture, with the notice and no junk text", () => {
+  for (const name of FIXTURES) {
+    const tree = R.renderConnect(golden(name), env(golden(name)), NOW);
+    const s = text(tree);
+    assert.match(s, /^Connect/, name);
+    assert.ok(s.includes("This site cannot link accounts, store keys, or place orders."), name);
+    assert.doesNotMatch(s, /undefined|NaN|\[object|\bnull\b/, name);
+    assert.equal(findAll(tree, (e) => e.hasAttribute("style")).length, 0, name);
+    const h1 = findAll(tree, (e) => e.tagName === "h1");
+    assert.equal(h1.length, 1, name);
+    assert.equal(h1[0].getAttribute("id"), "page-title");
+    assert.equal(h1[0].getAttribute("tabindex"), "-1");
+  }
+  // The incompatible fixture never reaches a screen (app.js shows the incompatible page), but must not throw.
+  assert.doesNotMatch(text(R.renderConnect(golden("incompatible"), null, NOW)), /undefined|NaN|\[object/);
+});
+
+test("connect: null bank.status says the link status is not reported, never connected", () => {
+  const snap = golden("healthy");
+  assert.equal(snap.bank.status, null);
+  const s = text(R.renderConnect(snap, env(snap), NOW));
+  assert.match(s, /Link statusLink status isn't reported yet\./);
+  assert.doesNotMatch(s, /Relink needed/);
+  assert.doesNotMatch(s, /Reported as connected/);
+});
+
+test("connect: the relink fixture shows Relink needed", () => {
+  const s = text(R.renderConnect(golden("relink"), env(golden("relink")), NOW));
+  assert.match(s, /Link statusRelink needed/);
+  assert.doesNotMatch(s, /isn't reported yet/);
+});
+
+test("connect: a reported bank status is shown as reported, not as proof", () => {
+  const snap = { ...golden("healthy"), bank: { status: "connected", last_sync_at: null } };
+  assert.match(text(R.renderConnect(snap, env(snap), NOW)), /Link statusReported as connected/);
+  assert.match(text(R.renderConnect({ ...snap, bank: { status: "constructor" } }, env(snap), NOW)), /isn't reported yet/);
+});
+
+test("connect: rows come from snapshot fields; unknowns are Unknown, never zero", () => {
+  const snap = golden("transactions");
+  const s = text(R.renderConnect(snap, env(snap), NOW));
+  assert.match(s, /BankPlaid/);
+  assert.match(s, /Ledger events recorded32/);
+  assert.match(s, /Account typePaper account/);
+  assert.match(s, /BrokerAlpaca/);
+  assert.match(s, /ModeDemo/);
+  assert.match(s, /Dry runOff/);
+  assert.match(s, /Buys recordedAt least one buy is recorded/);
+  assert.match(s, /Newest purchase shown\d+ \w+ 2026/);
+  const bare = { schema_version: 1 };
+  const b = text(R.renderConnect(bare, env(bare), NOW));
+  assert.match(b, /BankUnknown/);
+  assert.match(b, /Ledger events recordedUnknown/);
+  assert.match(b, /Dry runUnknown/);
+  assert.match(b, /Buys recordedUnknown/);
+  assert.match(b, /Run resultUnknown/);
+  assert.doesNotMatch(b, /undefined|NaN|\[object|\bnull\b|\$0/);
+  const why = { ...golden("healthy"), reasons: { "config.bank": "not_available_yet" }, config: {} };
+  assert.match(text(R.renderConnect(why, null, NOW)), /BankUnknown \(Not available yet\)/);
+  assert.match(text(R.renderConnect(golden("empty"), null, NOW)), /Ledger events recordedNone yet/);
+  assert.match(text(R.renderConnect(golden("empty"), null, NOW)), /No run recorded yet/);
+  assert.match(text(R.renderConnect(golden("dry_run"), null, NOW)), /Dry runOn/);
+  assert.match(text(R.renderConnect(golden("stale"), null, NOW)), /more than 3 days ago/);
+  assert.match(text(R.renderConnect(golden("empty"), null, NOW)), /No targets set/);
+});
+
+test("connect: says the site cannot see GitHub secrets and lists the verified names", () => {
+  const s = text(R.renderConnect(golden("healthy"), env(golden("healthy")), NOW));
+  assert.match(s, /cannot see whether your GitHub secrets exist/);
+  for (const n of ["PLAID_CLIENT_ID", "PLAID_SECRET", "PLAID_ACCESS_TOKEN", "APCA_API_KEY_ID", "APCA_API_SECRET_KEY"]) assert.ok(s.includes(n), n);
+  assert.match(s, /paper key first/);
+  assert.doesNotMatch(s, /telegram/i);
+});
+
+test("connect: no form, text field, password field or textarea in the rendered tree", () => {
+  for (const name of FIXTURES) {
+    const tree = R.renderConnect(golden(name), env(golden(name)), NOW);
+    assert.equal(findAll(tree, (e) => ["input", "textarea", "select", "form"].includes(e.tagName)).length, 0, name);
+    assert.equal(findAll(tree, (e) => /password/i.test(e.getAttribute("type") || "")).length, 0, name);
+    assert.ok(findAll(tree, (e) => e.tagName === "button").every((b) => b.getAttribute("type") === "button"));
+    assert.equal(findAll(tree, (e) => e.tagName === "a" && !(e.getAttribute("href") || "").startsWith("#")).length, 0);
+  }
+});
+
+test("connect: five steps, four with copy buttons, commands are the fixed strings", () => {
+  const tree = R.renderConnect(golden("healthy"), env(golden("healthy")), NOW);
+  const items = findAll(tree, (e) => e.tagName === "li" && e.parent && /connect-steps/.test(e.parent.getAttribute("class") || ""));
+  assert.equal(items.length, 5);
+  assert.equal(findAll(tree, (e) => e.tagName === "button").length, 4);
+  const cmds = findAll(tree, (e) => e.getAttribute("class") === "cmd").map(text);
+  assert.deepEqual(cmds, ["gh auth login", "python -m spare enroll", "python -m spare setup", "gh secret list --env money"]);
+  const s = text(tree);
+  assert.match(s, /plaid\/token\.txt on this PC/);
+  assert.match(s, /Never paste keys into this website/);
+  assert.match(s, /goes straight to GitHub secrets/);
+});
+
+test("connect: copy strings contain no secret-looking placeholders", () => {
+  const strings = [copy.CONNECT_NOTICE, copy.CONNECT_SECRETS_NOTE, copy.CONNECT_PAPER_NOTE, copy.COPY_FALLBACK, ...Object.values(copy.CONNECT_COMMANDS),
+    ...copy.CONNECT_STEPS.flatMap((s) => [s.title, s.text, s.command || ""])];
+  for (const s of strings) {
+    assert.doesNotMatch(s, /\b[A-Za-z0-9_-]{32,}\b/, s);
+    assert.doesNotMatch(s, /(sk|pk|ghp|gho|xox[bp])[-_][A-Za-z0-9]{8,}/i, s);
+    assert.doesNotMatch(s, /=\s*\S|<[^>]+>|YOUR_|xxxx|\*\*\*|\.\.\./i, s);
+    assert.doesNotMatch(s, /!|[\u{1F300}-\u{1FAFF}☀-➿]/u, s);
+  }
+});
+
+test("connect: copy button copies the fixed command and announces Copied", async () => {
+  const tree = R.renderConnect(golden("healthy"), env(golden("healthy")), NOW);
+  const btns = findAll(tree, (e) => e.tagName === "button");
+  const written = [];
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { clipboard: { writeText: (t) => { written.push(t); return Promise.resolve(); } } } });
+  btns[1].click();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(written, ["python -m spare enroll"]);
+  const live = findAll(tree, (e) => e.getAttribute("aria-live") === "polite");
+  assert.equal(live.length, 4);
+  assert.equal(text(live[1]), "Copied");
+  assert.equal(text(live[0]), "");
+});
+
+test("connect: without a working clipboard the page says to select and copy", async () => {
+  const tree = R.renderConnect(golden("healthy"), env(golden("healthy")), NOW);
+  const btns = findAll(tree, (e) => e.tagName === "button");
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: {} });
+  btns[0].click();
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { clipboard: { writeText: () => Promise.reject(new Error("denied")) } } });
+  btns[2].click();
+  await new Promise((r) => setTimeout(r, 0));
+  const live = findAll(tree, (e) => e.getAttribute("aria-live") === "polite");
+  assert.match(text(live[0]), /Select the command and copy it/);
+  assert.match(text(live[2]), /Select the command and copy it/);
+  assert.equal(text(live[1]), "");
+});
+
+test("connect: route, title and screens table", () => {
+  assert.equal(R.routeFromHash("#/connect"), "/connect");
+  assert.equal(R.SCREENS["/connect"].title, "Connect");
+  const snap = golden("healthy");
+  assert.doesNotMatch(text(R.SCREENS["/connect"].render(snap, env(snap), NOW)), /undefined|NaN|\[object|\bnull\b/);
+});
+
+test("connect: hostile enum values never resolve to inherited properties", () => {
+  const base = golden("healthy");
+  for (const v of HOSTILE) {
+    const snap = { ...base, config: { ...base.config, bank: v, broker: v, alpaca_env: v }, targets: { status: v }, bank: { status: v },
+      last_run: { ...base.last_run, status: v }, freshness: { stale: true, stale_reason: v } };
+    assert.doesNotMatch(text(R.renderConnect(snap, env(snap), NOW)), /function|native code|\[object/, v);
+  }
+});

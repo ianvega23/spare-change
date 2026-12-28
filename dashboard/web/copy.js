@@ -162,6 +162,51 @@ export const ERRORS = {
   },
 };
 
+// ---------------------------------------------------------------- Connect tab
+// Static text only. Nothing here comes from the snapshot, and nothing here is a key, token or example value.
+export const CONNECT_NOTICE = "This site cannot link accounts, store keys, or place orders.";
+export const CONNECT_SECRETS_NOTE = "This site cannot see whether your GitHub secrets exist. It never calls GitHub. Step 4 checks them from your own terminal.";
+export const CONNECT_LINK_UNREPORTED = "Link status isn't reported yet.";
+export const CONNECT_PAPER_NOTE = "Use an Alpaca paper key first.";
+export const CONNECT_SECRET_NAMES = ["PLAID_CLIENT_ID", "PLAID_SECRET", "PLAID_ACCESS_TOKEN", "APCA_API_KEY_ID", "APCA_API_SECRET_KEY"];
+
+export const CONNECT_COMMANDS = {
+  login: "gh auth login",
+  enroll: "python -m spare enroll",
+  setup: "python -m spare setup",
+  check: "gh secret list --env money",
+};
+
+export const CONNECT_STEPS = [
+  { id: "open", title: "Open a terminal in your copy of the repository",
+    text: "If the GitHub command line is not signed in yet, run this first.", command: CONNECT_COMMANDS.login },
+  { id: "enroll", title: "Link your bank",
+    text: "It asks for your Plaid client id and secret in the terminal first. Then Plaid Link opens in your browser on this computer. The token is saved to plaid/token.txt on this PC. This site never sees it.",
+    command: CONNECT_COMMANDS.enroll },
+  { id: "setup", title: "Store your keys",
+    text: `Type each key in the terminal. It stays hidden as you type and goes straight to GitHub secrets. Never paste keys into this website. ${CONNECT_PAPER_NOTE} Setup may also ask about chat-bot and Claude keys. Those are not in use yet, so you can skip them.`,
+    command: CONNECT_COMMANDS.setup },
+  { id: "check", title: "Check the secret names",
+    text: "You should see names such as PLAID_ACCESS_TOKEN, APCA_API_KEY_ID and APCA_API_SECRET_KEY, never values.",
+    command: CONNECT_COMMANDS.check },
+  { id: "refresh", title: "Refresh this page",
+    text: "Click Refresh above. The status rows update after the next run.", command: null },
+];
+
+export const COPY_DONE = "Copied";
+export const COPY_FALLBACK = "Copy is not available here. Select the command and copy it.";
+
+export const BANK_NAMES = { plaid: "Plaid" };
+export const BANK_STATUS = {
+  connected: "Reported as connected",
+  relink_required: "Relink needed",
+  failed: "Last sync failed",
+  unknown: "Unknown",
+};
+export const TARGETS_STATUS = { valid: "Targets are set", none: "No targets yet", invalid: "Targets are invalid" };
+export const BROKER_NAMES = { alpaca: "Alpaca" };
+export const ALPACA_ENVS = { paper: "Paper account", live: "Live account" };
+
 export function errorInfo(error) {
   const code = error && typeof error.code === "string" ? error.code : "bridge_error";
   const detail = error && typeof error.detail_code === "string" ? error.detail_code : null;

@@ -40,6 +40,39 @@ class WebSourceRulesTests(unittest.TestCase):
                 self.assertIsNone(re.search(pat, text), f"{name} uses {pat}")
 
 
+class ConnectTabSourceTests(unittest.TestCase):
+    """The Connect tab is read-only: no form, no text field, no password field, no extra network call."""
+
+    @staticmethod
+    def sources():
+        return {p.name: p.read_text(encoding="utf-8") for p in (ROOT / "web").iterdir() if p.suffix in (".js", ".html", ".css")}
+
+    def test_no_form_controls_anywhere_in_web(self):
+        import re
+        patterns = (r"<input", r"<textarea", r"<form", r"<select", r"type\s*=\s*[\"']?password", r"\binput\b",
+                    r"\bpassword\b", r"createElement\(\s*[\"'](input|textarea|form|select)")
+        for name, text in self.sources().items():
+            for pat in patterns:
+                self.assertIsNone(re.search(pat, text, re.I), f"{name} matches {pat}")
+
+    def test_only_the_snapshot_and_refresh_requests(self):
+        import re
+        for name, text in self.sources().items():
+            if name == "app.js":
+                self.assertEqual(sorted(set(re.findall(r'fetch\(\s*"([^"]+)"', text))), ["/api/refresh", "/api/snapshot"])
+            else:
+                for pat in (r"\bfetch\(", r"XMLHttpRequest", r"WebSocket", r"EventSource", r"sendBeacon"):
+                    self.assertIsNone(re.search(pat, text), f"{name} matches {pat}")
+
+    def test_nav_has_six_items_with_connect(self):
+        import re
+        html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+        nav = re.search(r"<nav[^>]*>(.*?)</nav>", html, re.S).group(1)
+        routes = re.findall(r'data-route="([^"]+)"', nav)
+        self.assertEqual(routes, ["/", "/holdings", "/activity", "/transactions", "/connect", "/health"])
+        self.assertIn('<a href="#/connect" data-route="/connect">Connect</a>', nav)
+
+
 class ContractFixturesTests(unittest.TestCase):
     NAMES = ("healthy", "empty", "stale", "paused", "dry_run", "relink", "transactions", "incompatible")
 
