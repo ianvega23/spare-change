@@ -1,0 +1,369 @@
+// Run by tests/test_web_js.py (skipped when node is missing). Usage: node --test web.test.mjs
+// WEB_DIR points at a copy of web/ with a package.json {"type":"module"}; CONTRACT_DIR at contract/.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { join } from "node:path";
+import { installDocument, findAll, text } from "./fakedom.mjs";
+
+installDocument();
+const web = (f) => import(pathToFileURL(join(process.env.WEB_DIR, f)).href);
+const fmt = await web("format.js");
+const R = await web("render.js");
+const copy = await web("copy.js");
+const golden = (n) => JSON.parse(readFileSync(join(process.env.CONTRACT_DIR, `${n}.json`), "utf8"));
+const NOW = Date.parse("2026-03-04T15:05:00Z");
+const env = (snapshot, extra = {}) => ({ ok: true, stale: false, snapshot, fetched_at: "2026-03-04T15:00:00Z", age_seconds: 0, identity_changed: false, throttled: false, error: null, ...extra });
+
+// ---------------------------------------------------------------- format
+
+test("formatCents uses integer cents and shows Unknown for anything that is not an integer", () => {
+  assert.equal(fmt.formatCents(0), "$0.00");
+  assert.equal(fmt.formatCents(5), "$0.05");
+  assert.equal(fmt.formatCents(1275), "$12.75");
+  assert.equal(fmt.formatCents(123456789), "$1,234,567.89");
+  assert.equal(fmt.formatCents(100000), "$1,000.00");
+  assert.equal(fmt.formatCents(-125), "-$1.25");
+  assert.equal(fmt.formatCents(null), "Unknown");
+  assert.equal(fmt.formatCents(undefined), "Unknown");
+  assert.equal(fmt.formatCents(1.5), "Unknown");
+  assert.equal(fmt.formatCents("100"), "Unknown");
+  assert.equal(fmt.formatCents(NaN), "Unknown");
+  assert.equal(fmt.formatCents(2 ** 60), "Unknown");
+  assert.equal(fmt.formatCents(true), "Unknown");
+});
+
+test("formatCentsShort drops .00 only for whole dollars", () => {
+  assert.equal(fmt.formatCentsShort(20000), "$200");
+  assert.equal(fmt.formatCentsShort(20050), "$200.50");
+  assert.equal(fmt.formatCentsShort(null), "Unknown");
+});
+
+test("formatBps and drift", () => {
+  assert.equal(fmt.formatBps(3500), "35%");
+  assert.equal(fmt.formatBps(1250), "12.5%");
+  assert.equal(fmt.formatBps(1205), "12.05%");
+  assert.equal(fmt.formatBps(5), "0.05%");
+  assert.equal(fmt.formatBps(0), "0%");
+  assert.equal(fmt.formatBps(null), "Unknown");
+  assert.equal(fmt.formatDriftBps(2000, 2000), "0 pts");
+  assert.equal(fmt.formatDriftBps(2250, 2000), "+2.5 pts");
+  assert.equal(fmt.formatDriftBps(1900, 2000), "-1 pt");
+  assert.equal(fmt.formatDriftBps(null, 2000), "Unknown");
+});
+
+test("dates, timestamps and ages", () => {
+  assert.equal(fmt.formatDate("2026-03-09"), "9 Mar 2026");
+  assert.equal(fmt.formatDate("2026-03-09", true), "Mon 9 Mar 2026");
+  assert.equal(fmt.formatDate("2026-02-30"), "Unknown");
+  assert.equal(fmt.formatDate(null), "Unknown");
+  assert.equal(fmt.formatTimestamp("2026-03-04T15:00:00Z"), "4 Mar 2026, 15:00 UTC");
+  assert.equal(fmt.formatTimestamp("not a time"), "Unknown");
+  assert.equal(fmt.formatAge(10), "just now");
+  assert.equal(fmt.formatAge(60), "1 minute ago");
+  assert.equal(fmt.formatAge(7200), "2 hours ago");
+  assert.equal(fmt.formatAge(172800), "2 days ago");
+  assert.equal(fmt.secondsSince("2026-03-04T15:00:00Z", NOW), 300);
+  assert.equal(fmt.secondsSince("2026-03-04T15:00:00Z", NOW - 999999), 0);
+  assert.equal(fmt.weekdayName(0), "Monday");
+  assert.equal(fmt.weekdayName(null), "Unknown");
+});
+
+// ---------------------------------------------------------------- screens
+
+const SCREENS = ["renderOverview", "renderHoldings", "renderActivity"];
+for (const name of ["healthy", "empty", "stale", "paused", "dry_run", "relink"]) {
+  test(`every screen renders ${name} without junk text`, () => {
+    const snap = golden(name);
+    const trees = SCREENS.map((s) => R[s](snap)).concat(R.renderHealth(snap, env(snap), NOW));
+    for (const t of trees) {
+      const s = text(t);
+      assert.ok(s.length > 0);
+      assert.doesNotMatch(s, /undefined|NaN|\[object|\bnull\b/);
+      assert.equal(findAll(t, (e) => e.hasAttribute("style")).length, 0);
+    }
+  });
+}
+
+test("overview healthy: values, unknown cash, execution state never idle", () => {
+  const s = text(R.renderOverview(golden("healthy")));
+  assert.match(s, /\$12\.75/);
+  assert.match(s, /Broker cash\s*Unknown/);
+  assert.match(s, /Not reported yet/);
+  assert.match(s, /not the same as idle/);
+  assert.doesNotMatch(s, /Idle/);
+  assert.doesNotMatch(s, /Broker cash\s*\$0\.00/);
+  assert.match(s, /Room left: \$160\.00 of \$200 monthly cap/);
+  assert.match(s, /Already bought this week/);
+  assert.match(s, /Mon 9 Mar 2026/);
+});
+
+test("execution state shows its own label when present, idle only when idle", () => {
+  const snap = { ...golden("healthy"), execution_state: "outcome_unknown" };
+  assert.match(text(R.renderOverview(snap)), /Outcome unknown/);
+  assert.doesNotMatch(text(R.renderOverview(snap)), /Idle/);
+  assert.match(text(R.renderOverview({ ...snap, execution_state: "idle" })), /Idle/);
+});
+
+test("empty ledger says No round-ups yet and does not invent totals", () => {
+  const s = text(R.renderOverview(golden("empty")));
+  assert.match(s, /No round-ups yet/);
+  assert.doesNotMatch(s, /Round-ups this week/);
+  assert.match(s, /No targets set/);
+});
+
+test("null month room and null proposals show Unknown, not zero", () => {
+  const snap = { ...golden("healthy"), month_room_cents: null, proposals: { pending_count: null } };
+  const s = text(R.renderOverview(snap));
+  assert.match(s, /Room left: Unknown/);
+  assert.match(s, /Proposals waiting\s*Unknown/);
+});
+
+test("known cash is formatted, with its time", () => {
+  const snap = { ...golden("healthy"), cash_cents: 52310, cash_as_of: "2026-03-04T14:00:00Z" };
+  assert.match(text(R.renderOverview(snap)), /\$523\.10/);
+});
+
+test("relink alert and dry run blocker appear", () => {
+  assert.match(text(R.renderOverview(golden("relink"))), /Bank needs to be linked again/);
+  assert.match(text(R.renderActivity(golden("relink"))), /Bank needs to be linked again/);
+  assert.match(text(R.renderOverview(golden("dry_run"))), /Dry run is on/);
+});
+
+test("holdings: committed values, no market column unless populations match", () => {
+  const s = text(R.renderHoldings(golden("healthy")));
+  assert.match(s, /\$42\.00/);
+  assert.match(s, /35%/);
+  assert.doesNotMatch(s, /Market value\s*Unknown/);
+  assert.match(s, /Market value is hidden/);
+  const snap = golden("healthy");
+  snap.valuation.populations_match = true;
+  snap.holdings[0].market_value_cents = 2510;
+  const s2 = text(R.renderHoldings(snap));
+  assert.match(s2, /\$25\.10/);
+  assert.match(s2, /Market value\s*Unknown/); // the other holdings still have null values
+});
+
+test("holdings: none and invalid targets, no holdings", () => {
+  assert.match(text(R.renderHoldings(golden("empty"))), /No targets yet/);
+  assert.match(text(R.renderHoldings(golden("empty"))), /No holdings yet/);
+  const bad = { ...golden("healthy"), targets: { status: "invalid", items: [] } };
+  assert.match(text(R.renderHoldings(bad)), /Targets are invalid/);
+});
+
+test("shadow section only when comparison is enabled", () => {
+  const snap = golden("healthy");
+  assert.doesNotMatch(text(R.renderHoldings(snap)), /Shadow VTI/);
+  snap.shadow.comparison_enabled = true;
+  snap.shadow.value_cents = null;
+  const s = text(R.renderHoldings(snap));
+  assert.match(s, /Shadow VTI/);
+  assert.match(s, /Value\s*Unknown/);
+});
+
+test("allocation chart is built from the template with integer coordinates", () => {
+  const tree = R.renderHoldings(golden("healthy"));
+  const rects = findAll(tree, (e) => e.tagName === "rect");
+  assert.equal(rects.length, 10);
+  for (const r of rects) {
+    assert.match(r.getAttribute("x"), /^\d+$/);
+    assert.match(r.getAttribute("width"), /^\d+$/);
+  }
+  const svg = findAll(tree, (e) => e.tagName === "svg")[0];
+  assert.match(svg.getAttribute("aria-label"), /^Committed: BND 20%/);
+});
+
+test("activity: buys, voided mark, last run, empty states", () => {
+  const snap = golden("healthy");
+  snap.recent_buys[0].voided = true;
+  const s = text(R.renderActivity(snap));
+  assert.match(s, /Voided/);
+  assert.match(s, /\$8\.00/);
+  assert.match(s, /Not a buy day/);
+  const e = text(R.renderActivity(golden("empty")));
+  assert.match(e, /No buys yet/);
+  assert.match(e, /No run recorded yet/);
+  assert.match(e, /No alerts/);
+});
+
+test("health: versions, commit, reasons, never the alias or expected_remote", () => {
+  const snap = golden("healthy");
+  snap.account_alias = "abcdef0123456789abcdef";
+  snap.state_commit = "a".repeat(40);
+  const s = text(R.renderHealth(snap, env(snap), NOW));
+  assert.match(s, /Snapshot schema1\.0/);
+  assert.match(s, /spare-change 0\.1\.0/);
+  assert.match(s, /a{40}/);
+  assert.doesNotMatch(s, /Present/);
+  assert.match(s, /Account link\s*Not reported yet/);
+  assert.doesNotMatch(s, /abcdef0123456789/);
+  assert.doesNotMatch(s, /expected_remote/);
+  assert.match(s, /execution_state/);
+  assert.match(s, /Not available yet/);
+});
+
+test("health shows the last bridge error with a fix", () => {
+  const snap = golden("healthy");
+  const e = env(snap, { ok: false, stale: true, error: { code: "state_unreadable", detail_code: "fetch_failed", message: "x", exit_code: 3 } });
+  const s = text(R.renderHealth(snap, e, NOW));
+  assert.match(s, /Could not reach GitHub/);
+  assert.match(s, /Fix:/);
+});
+
+// ---------------------------------------------------------------- always-visible parts
+
+test("mode badge carries text and a shape for every mode", () => {
+  for (const [mode, label] of [["demo", "Demo"], ["dry_run", "Dry run"], ["paper", "Paper"], ["live", "Live"], [null, "Mode unknown"]]) {
+    const b = R.renderModeBadge({ mode });
+    assert.equal(text(b), label);
+    assert.equal(findAll(b, (e) => /shape-/.test(e.getAttribute("class") || "")).length, 1);
+  }
+  assert.equal(text(R.renderModeBadge(null)), "Mode unknown");
+});
+
+test("caveat text is exact", () => {
+  assert.equal(text(R.renderCaveat()), "Totals are recorded round-ups and committed orders, not verified fills.");
+});
+
+test("as of shows the date and fetch age", () => {
+  const s = text(R.renderAsOf(env(golden("healthy")), NOW));
+  assert.equal(s, "As of 4 Mar 2026, fetched 5 minutes ago");
+  assert.equal(text(R.renderAsOf(null, NOW)), "No snapshot loaded");
+});
+
+test("notices: freshness, stale last-good with retry, identity change, old page", () => {
+  const stale = R.renderNotices(env(golden("stale")), NOW);
+  assert.match(text(stale[0]), /This snapshot is stale/);
+  assert.match(text(stale[0]), /more than 3 days ago/);
+  assert.match(text(stale[0]), /5 days ago/);
+  assert.equal(R.renderNotices(env(golden("paused")), NOW).length, 1);
+  assert.equal(R.renderNotices(env(golden("healthy")), NOW).length, 0);
+
+  let retried = 0;
+  const failed = env(golden("healthy"), { ok: false, stale: true, error: { code: "timeout", message: "t", exit_code: null, detail_code: null } });
+  const n = R.renderNotices(failed, NOW, { onRetry: () => { retried += 1; } });
+  assert.match(text(n[0]), /Showing the last good snapshot/);
+  assert.match(text(n[0]), /took too long/);
+  findAll(n[0], (e) => e.tagName === "button")[0].click();
+  assert.equal(retried, 1);
+
+  assert.match(text(R.renderNotices(env(golden("healthy"), { identity_changed: true }), NOW)[0]), /Mode or account changed/);
+  assert.match(text(R.renderNotices(env(golden("healthy")), NOW + 300000)[0]), /Fetched 10 minutes ago/);
+  assert.equal(R.renderNotices(null, NOW).length, 0);
+});
+
+// ---------------------------------------------------------------- global states
+
+test("every bridge error code has a title, a fix hint and a retry", () => {
+  for (const code of ["usage", "state_unreadable", "remote_mismatch", "export_invalid", "git_unavailable", "timeout",
+    "output_too_large", "spawn_failed", "bridge_error", "schema_invalid", "busy", "server_unreachable", "bad_response", "render_failed"]) {
+    let retried = 0;
+    const tree = R.renderError({ code, message: "Fixed server message.", exit_code: null, detail_code: null }, { onRetry: () => { retried += 1; } });
+    const s = text(tree);
+    assert.match(s, /Fix: /, code);
+    assert.match(s, new RegExp(`Error code: ${code}`), code);
+    findAll(tree, (e) => e.tagName === "button")[0].click();
+    assert.equal(retried, 1, code);
+  }
+  const fetchFailed = text(R.renderError({ code: "state_unreadable", detail_code: "fetch_failed", message: "m", exit_code: 3 }));
+  assert.match(fetchFailed, /Could not reach GitHub/);
+  assert.match(fetchFailed, /exit 3/);
+});
+
+test("state_empty shows the setup screen", () => {
+  const s = text(R.renderError({ code: "state_unreadable", detail_code: "state_empty", message: "m", exit_code: 3 }));
+  assert.match(s, /No state found yet/);
+  assert.match(s, /--fixture healthy/);
+});
+
+test("incompatible versions screen says only that", () => {
+  const tree = R.renderIncompatible({});
+  assert.match(text(tree), /Incompatible versions/);
+  assert.doesNotMatch(text(tree), /\$\d/);
+  assert.deepEqual(R.SUPPORTED_MAJORS, [1]);
+});
+
+test("skeleton is busy and has no data", () => {
+  const tree = R.renderSkeleton();
+  assert.equal(tree.getAttribute("aria-busy"), "true");
+  assert.doesNotMatch(text(tree), /\$/);
+});
+
+test("routes", () => {
+  assert.equal(R.routeFromHash(""), "/");
+  assert.equal(R.routeFromHash("#/"), "/");
+  assert.equal(R.routeFromHash("#/holdings"), "/holdings");
+  assert.equal(R.routeFromHash("#/health"), "/health");
+  assert.equal(R.routeFromHash("#/nope"), null);
+  assert.equal(R.routeFromHash("#/constructor"), null);
+});
+
+test("dom helper refuses attributes outside the allowlist", async () => {
+  const { h } = await web("dom.js");
+  assert.throws(() => h("div", { onclick: "x" }));
+  assert.throws(() => h("div", { style: "color:red" }));
+  assert.equal(copy.errorInfo(null).key, "bridge_error");
+});
+
+const HOSTILE = ["constructor", "__proto__", "toString", "hasOwnProperty", "valueOf"];
+
+test("hostile enum values fall back to Unknown text, never inherited properties", () => {
+  const base = golden("healthy");
+  for (const v of HOSTILE) {
+    assert.equal(R.modeInfo({ ...base, mode: v }), copy.MODE_UNKNOWN, v);
+    assert.match(text(R.renderModeBadge({ ...base, mode: v })), /Mode unknown/);
+    const o = text(R.renderOverview({ ...base, execution_state: v, next_buy: { ...base.next_buy, blockers: [v] } }));
+    assert.match(o, /Not reported yet/, v);
+    assert.match(o, /Other blocker/, v);
+    assert.doesNotMatch(o, /function|native code|\[object/, v);
+    const a = text(R.renderActivity({ ...base, last_run: { ...base.last_run, status: v },
+      recent_buys: [{ date: "2026-03-02", symbol: "VTI", cents: 100, voided: false, fill_state: v }],
+      alerts: [{ code: v, at: "2026-03-04T15:00:00Z" }] }));
+    assert.doesNotMatch(a, /function|native code|\[object/, v);
+    assert.match(a, /Other alert/, v);
+    assert.match(a, /Committed/, v);
+    const hl = text(R.renderHealth({ ...base, state_source: v, reasons: { x: v },
+      freshness: { stale: true, stale_reason: v } }, env(base), NOW));
+    assert.doesNotMatch(hl, /function|native code|\[object/, v);
+    const n = text(R.renderNotices(env({ ...base, freshness: { stale: true, stale_reason: v } }), NOW)[0]);
+    assert.doesNotMatch(n, /function|native code|\[object/, v);
+    assert.equal(copy.errorInfo({ code: v }).key, "bridge_error", v);
+    assert.equal(copy.errorInfo({ code: "bridge_error", detail_code: v }).key, "bridge_error", v);
+  }
+  assert.equal(R.modeInfo({ mode: "paper" }).label, "Paper");
+});
+
+test("holdings: null target and share are Unknown unless the data says none", () => {
+  const snap = golden("healthy");
+  snap.holdings[0].target_bps = null;
+  snap.holdings[0].committed_bps = null;
+  snap.holdings[0].committed_cents = 2400;
+  const s = text(R.renderHoldings(snap));
+  assert.doesNotMatch(s, /No target/);
+  assert.doesNotMatch(s, /No buys yet/);
+  const none = { ...golden("healthy"), targets: { status: "none", items: [] } };
+  none.holdings[0].target_bps = null;
+  assert.match(text(R.renderHoldings(none)), /No target/);
+  const fresh = golden("dry_run"); // committed_cents 0 and committed_bps null: really no buys
+  assert.match(text(R.renderHoldings(fresh)), /No buys yet/);
+});
+
+test("overview: a null or odd pot_basis is Unknown, not committed", () => {
+  for (const v of [null, undefined, "constructor", "__proto__", "weird"]) {
+    const s = text(R.renderOverview({ ...golden("healthy"), pot_basis: v }));
+    assert.doesNotMatch(s, /Counted as committed orders/, String(v));
+    assert.doesNotMatch(s, /Counted as filled orders/, String(v));
+    assert.match(s, /Basis unknown/, String(v));
+  }
+  assert.match(text(R.renderOverview({ ...golden("healthy"), pot_basis: "committed" })), /Counted as committed orders/);
+  assert.match(text(R.renderOverview({ ...golden("healthy"), pot_basis: "filled" })), /Counted as filled orders/);
+});
+
+test("dom helper only allows in-page href values", async () => {
+  const { h } = await web("dom.js");
+  assert.equal(h("a", { href: "#/health" }).getAttribute("href"), "#/health");
+  for (const bad of ["https://evil.example", "javascript:alert(1)", "//evil.example", "/x", "", " #/x", "data:text/html,x"]) {
+    assert.throws(() => h("a", { href: bad }), /href/, bad);
+  }
+});

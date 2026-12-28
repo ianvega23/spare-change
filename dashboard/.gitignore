@@ -1,0 +1,12 @@
+site.toml
+cache/
+*.log
+__pycache__/
+node_modules/
+.env
+.venv/
+venv/
+.pytest_cache/
+*.pyc
+site.toml.*
+*.local.toml

@@ -279,6 +279,17 @@ The `invest` job runs every weekday at 15:00 UTC, collects round-ups, and buys o
 buy day. It commits only the ledger, run status, outbox and market values (for the weekly update) to the `state` branch. Pause it any time
 with `/pause` in Telegram (it writes `{"paused": true}` to `state/flags.json`).
 
+## Dashboard (local, read-only)
+
+`dashboard/` is a small web dashboard that runs on your own computer (`127.0.0.1` only). It shows status,
+pot, holdings and alerts from a read-only snapshot (`python -m spare snapshot`, ADR 0006). It never holds bank
+or broker keys and never places orders. Try it with sample data, no setup:
+
+    cd dashboard
+    python -m spare_site --fixture healthy
+
+Then open <http://127.0.0.1:8765/>. See [`dashboard/README.md`](dashboard/README.md) to point it at your own copy.
+
 ## Use your own copy privately
 
 This repository is the public source. To run it with your own accounts, create your **own

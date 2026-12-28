@@ -1,0 +1,15 @@
+# Copy to site.toml (git-ignored) and edit. Never put keys or tokens in here.
+
+# Path to your spare-change copy. The SPARE_REPO environment variable overrides this.
+spare_path = ".."
+
+# Python used to run the exporter (default: the Python running the site).
+# python = "python"
+
+# Git ref holding the state branch, read by the exporter.
+state_ref = "origin/state"
+
+# owner/repo that `origin` must point at. Recorded for `doctor`; the exporter does the refusing.
+expected_remote = "your-name/your-spare-change-copy"
+
+port = 8765
