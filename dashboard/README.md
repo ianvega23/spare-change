@@ -31,7 +31,7 @@ No setup needed. This serves one of the golden snapshots in `contract/` through 
     python -m spare_site --fixture healthy
     # then open http://127.0.0.1:8765/  (add --port 8790 to use another port)
 
-Fixtures: `healthy`, `empty`, `stale`, `paused`, `dry_run`, `relink`, `incompatible`. To see an error screen add
+Fixtures: `healthy`, `empty`, `stale`, `paused`, `dry_run`, `relink`, `transactions`, `incompatible`. To see an error screen add
 `--simulate-error CODE` (`state_empty`, `fetch_failed`, `state_unreadable`, `remote_mismatch`, `export_invalid`,
 `git_unavailable`, `usage`, `crash`); add `--after-first` to load once, then fail on Refresh (shows the stale banner).
 

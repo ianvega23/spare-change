@@ -3,7 +3,7 @@
 The only contract between spare-change (which does every calculation) and the local dashboard
 (which does none). Code: `spare/export/schema.py` (`validate`) and `spare/export/codes.py`
 (enums). Golden files: `tests/fixtures/snapshots/`. Version: `schema_version` 1,
-`schema_minor` 0.
+`schema_minor` 1 (minor 1 adds the optional `transactions` key, ADR 0007).
 
 ## Rules
 
@@ -14,7 +14,8 @@ The only contract between spare-change (which does every calculation) and the lo
   `Infinity` and any integer above 2^53 (JavaScript cannot hold it exactly). `validate` also
   rejects such integers and any float, so a hand-built dict cannot slip them through.
 - Dates `YYYY-MM-DD`. Timestamps UTC, to the second, `YYYY-MM-DDTHH:MM:SSZ`.
-- Every key is always present. The snapshot has no optional keys in v1.
+- Every key is always present, except one: `transactions` (minor 1) is optional. A consumer treats it as
+  absent when the producer's `schema_minor` is 0; the validator rejects it when `schema_minor` is 0.
 - **Null vs zero.** `0` means "the source exists and sums to zero". Anything unknown, missing or
   not yet built is `null`, and every null leaf has a code in `reasons["<dotted.path>"]`:
   `not_available_yet`, `no_data`, `not_applicable`, `unreadable`. A reason for a field that is not
@@ -22,8 +23,9 @@ The only contract between spare-change (which does every calculation) and the lo
   (`holdings.target_bps`). Each path accepts only some reasons (`NULLABLE` in the schema).
 - A missing `ledger.jsonl` is exporter error `state_empty` (exit 3), not an empty ledger. An empty
   ledger file is `ledger_events: 0` with real zeros.
-- **No free text.** Messages, reasons, summaries, errors, merchant text, transaction ids, order
-  ids and account ids never appear. Strings are enums, dates, timestamps, 40-hex commits, an opaque
+- **No free text.** Messages, reasons, summaries, errors, transaction ids, order ids and account ids
+  never appear. Merchant text appears at exactly one path, `transactions.weeks[].rows[].merchant`,
+  after the sanitizer below; nowhere else. Strings are enums, dates, timestamps, 40-hex commits, an opaque
   hex `account_alias`, a version, or a ticker symbol (`^[A-Z][A-Z0-9.]{0,9}$`). The pattern is only
   a shape check: the exporter must also require every symbol to be in `config.load_universe()`
   (and, for holdings, in the ledger's own holdings). Any string that could reach a CSS class or a
@@ -49,7 +51,7 @@ The only contract between spare-change (which does every calculation) and the lo
 | Field | Type | Rule | Availability |
 |---|---|---|---|
 | schema_version | int | must be 1 | now |
-| schema_minor | int | 0 to current minor (0) | now |
+| schema_minor | int | 0 to current minor (1) | now |
 | generated_at | timestamp | | now |
 | as_of | date | the day the numbers describe | now |
 | producer | {name, version, commit} | name `spare-change`; version `x.y.z`; commit 40-hex or null | now |
@@ -100,7 +102,49 @@ The only contract between spare-change (which does every calculation) and the lo
 | bank.status | enum or null | connected, relink_required, failed, unknown | after 3.4 |
 | bank.last_sync_at, last_reconciliation_at | timestamp or null | | after 3.4 |
 | bank.workflow_run_id | int or null | | after 3.4 |
+| transactions | object, optional | minor 1. `{weeks, older_weeks_omitted}`; see "Transactions" below | now |
 | execution_state | enum or null | idle, pending_submission, awaiting_reconciliation, partially_completed, outcome_unknown, completed. Null until 3.2; **never render null as idle** | after 3.2 |
+
+## Transactions (minor 1, docs/adr/0007)
+
+`transactions: {"weeks": [Week...], "older_weeks_omitted": bool}`. Always written by a minor-1 exporter
+(an empty ledger gives `{"weeks": [], "older_weeks_omitted": false}`).
+
+```
+Week: {"week": "2026-W09", "start": "2026-02-23", "count": 5, "paid_cents": 45700 | null,
+       "roundup_cents": 4300, "committed_cents": 2000, "rows_omitted": 0, "rows": [Row...]}
+Row:  {"date": "2026-02-26", "merchant": "Corner Bakery Demo" | null, "paid_cents": 9000 | null,
+       "roundup_cents": 1000, "status": "committed" | "waiting"}
+```
+
+- Weeks are the ISO week of the transaction date (the same rule as `roundups_week_cents`), `start` is its
+  Monday, newest first, at most 8; `older_weeks_omitted` is true when more existed. Rows are sorted by
+  date descending, then ledger append order. At most 100 rows per week and 400 in total. `count`,
+  `paid_cents`, `roundup_cents` and `committed_cents` cover **all** the week's round-ups, before the cap;
+  `rows_omitted` is how many are not listed. Weeks without a round-up are not listed.
+- `roundup_cents` is the ledger `cents` (after the multiplier). `paid_cents` is the ledger `amount_cents`;
+  null with reason `no_data` (path `transactions.rows.paid_cents`) when an older ledger has none. A week's
+  `paid_cents` is null (`transactions.weeks.paid_cents`, `no_data`) when any of its round-ups has none.
+  `merchant` is null (`transactions.rows.merchant`, `no_data`) when missing or empty after sanitizing.
+- No transaction id and no id of any kind is exported. Rows have no key; the UI keys them by index.
+- **Status is first-in-first-out coverage in ledger append order.** B is the sum of `notional_cents` of the
+  non-voided buys (`Ledger.buys()`). Walk the round-ups in append order with a running sum: a round-up is
+  `committed` when the running sum through it is above 0 and at most B, otherwise `waiting` (a round-up
+  that straddles the boundary is waiting). A voided buy leaves B, so its money returns to waiting.
+  `committed` means "in an order" (an order placed, not a confirmed fill), `waiting` means "waiting for
+  the next buy". The UI must never say "invested" or "filled".
+- **Merchant sanitizer** (`spare/export/merchant.py`): NFKD, delete control, bidi and format characters,
+  drop non-ASCII, replace anything outside `[A-Za-z0-9 &'.,#*/+@()-]` with a space, collapse spaces,
+  trim, cap at 40; an empty result is null. The schema re-checks `[A-Za-z0-9 &'.,#*/+@()-]{1,40}`. The
+  UI renders it with `textContent` only: never in an attribute, a URL or a title.
+- Validator contradictions: a week's `count` is its rows plus `rows_omitted`; `committed_cents` is at most
+  `roundup_cents`; with no rows omitted, `committed_cents`, `roundup_cents` and `paid_cents` equal the sums
+  over the rows (paid null exactly when a row's is null); with rows omitted they cannot fall below the
+  rows listed. Not checked: row `paid_cents` against `roundup_cents`. A purchase under a dollar, or a
+  multiplier above 1, makes a round-up larger than the amount paid, so that check would reject real data.
+- Fixtures: `python -m spare fixtures --scenario transactions` has a part-committed, part-waiting week, a
+  voided buy and a round-up with no `amount_cents`. Merchants in fixtures and goldens come only from
+  `spare.export.fixtures.MERCHANTS` ("Corner Bakery Demo", "Example Fuel", "Sample Grocer", "Demo Books").
 
 `last_run.status` enum: not_buy_day, bought, dry_run, no_targets, cash_short, invalid, paused,
 config_invalid, error, disabled, pot_too_small, cap_reached, market_closed, other.
@@ -151,13 +195,14 @@ show one in a screenshot, or use one as a public demo (the public demo uses fixt
 ## Goldens
 
 `healthy`, `empty` (ledger_events 0, never run), `stale` (last run 5 days old), `paused`,
-`dry_run`, `relink` (an alert), `incompatible` (schema_version 2, the unsupported-major case; fails
-validation on purpose). All use mode `demo`, state_source `fixture`, and are hand-built values
-that satisfy the cross-field rules above.
+`dry_run`, `relink` (an alert), `transactions` (the Transactions tab's cases), `incompatible` (schema_version 2, the unsupported-major case; fails
+validation on purpose). All use mode `demo`, state_source `fixture`. Since minor 1 they are the exporter's
+own output (`python -m spare snapshot --state-dir DIR --fixture --as-of DATE`), and
+`dashboard/contract/*.json` are byte copies of them; `incompatible` stays hand-built.
 
 ## Running the exporter (D2 to D4)
 
-- `python -m spare fixtures --out DIR --scenario healthy|empty|stale|paused|dry_run|relink` writes a
+- `python -m spare fixtures --out DIR --scenario healthy|empty|stale|paused|dry_run|relink|transactions` writes a
   synthetic state directory in the real formats. With `--fixture` the exporter labels it
   `state_source: fixture`, `mode: demo`, and `generated_at` is `<as_of>T15:00:00Z`, so the output is
   byte-for-byte the golden of the same name (as_of 2026-03-04, except `empty`: 2026-03-02).

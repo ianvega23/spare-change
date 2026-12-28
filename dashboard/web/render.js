@@ -9,7 +9,7 @@ import {
 } from "./format.js";
 import {
   CAVEAT, MODES, MODE_UNKNOWN, BLOCKERS, ALERTS, RUN_STATUSES, STALE_REASONS, EXECUTION_STATES, NULL_REASONS,
-  STATE_SOURCES, FILL_STATES, STALE_NEXT, errorInfo, lookup,
+  STATE_SOURCES, FILL_STATES, STALE_NEXT, TX_STATUS, TX_STATUS_UNKNOWN, TX_LEGEND, errorInfo, lookup,
 } from "./copy.js";
 
 export const PAGE_AGE_NOTICE_S = 600;
@@ -462,6 +462,81 @@ export function renderActivity(snap, env, nowMs = Date.now()) {
     alertsPanel(snap, "Alerts"));
 }
 
+// ---------------------------------------------------------------- Transactions
+
+function txStatus(status) {
+  const t = lookup(TX_STATUS, status) || TX_STATUS_UNKNOWN;
+  return chip(t.tone, t.shape, t.label);
+}
+
+// Merchant is free text from the snapshot: only ever a text node, never an attribute, title or href.
+// The exporter already restricts it to this pattern; checking again here means a bad snapshot (for example from
+// a tampered state branch) shows "Unknown" instead of odd characters such as right-to-left overrides.
+const MERCHANT_OK = /^[A-Za-z0-9 &'.,#*/+@()-]{1,40}$/;
+const MAX_WEEKS = 8;
+const MAX_ROWS = 100;
+function merchantNode(m) {
+  return h("span", { class: "merchant" }, typeof m === "string" && MERCHANT_OK.test(m) ? m : value(UNKNOWN));
+}
+
+function weekTotals(w) {
+  const count = isInt(w.count) ? (w.count === 1 ? "1 purchase" : `${formatCount(w.count)} purchases`) : `${UNKNOWN} purchases`;
+  return h("dl", { class: "week-totals" },
+    h("div", null, h("dt", null, "Purchases"), h("dd", null, count)),
+    h("div", null, h("dt", null, "Paid"), h("dd", null, value(formatCents(w.paid_cents)))),
+    h("div", null, h("dt", null, "Round-ups"), h("dd", null, value(formatCents(w.roundup_cents)))),
+    h("div", null, h("dt", null, "In an order"), h("dd", null, value(formatCents(w.committed_cents)))));
+}
+
+function weekPanel(w, i) {
+  const rows = Array.isArray(w.rows) ? w.rows.slice(0, MAX_ROWS) : [];
+  const id = `week-${i}`;
+  const title = `Week of ${formatDate(w.start, true)}`;
+  const omitted = isInt(w.rows_omitted) && w.rows_omitted > 0
+    ? h("p", { class: "muted" }, w.rows_omitted === 1 ? "1 more purchase in this week is not shown."
+      : `${formatCount(w.rows_omitted)} more purchases in this week are not shown.`) : null;
+  const table = h("table", { class: "data wide-only" },
+    h("caption", { class: "sr-only" }, `${title}: purchases, newest first`),
+    h("thead", null, h("tr", null, h("th", { scope: "col" }, "Date"), h("th", { scope: "col" }, "Store"),
+      h("th", { scope: "col", class: "num" }, "Paid"), h("th", { scope: "col", class: "num" }, "Round-up"),
+      h("th", { scope: "col" }, "Status"))),
+    h("tbody", null, ...rows.map((r) => h("tr", null,
+      h("td", null, formatDate(r.date)),
+      h("th", { scope: "row", class: "merchant-cell" }, merchantNode(r.merchant)),
+      h("td", { class: "num" }, value(formatCents(r.paid_cents))),
+      h("td", { class: "num" }, value(formatCents(r.roundup_cents))),
+      h("td", null, txStatus(r.status))))));
+  const list = h("ul", { class: "txns narrow-only", "aria-label": `${title}: purchases, newest first` },
+    ...rows.map((r) => h("li", null,
+      h("span", { class: "muted" }, formatDate(r.date)),
+      merchantNode(r.merchant),
+      h("span", { class: "txn-money" },
+        h("span", null, "Paid ", value(formatCents(r.paid_cents))),
+        h("span", null, "Round-up ", value(formatCents(r.roundup_cents)))),
+      txStatus(r.status))));
+  return h("section", { class: "panel week", "aria-labelledby": id },
+    h("h2", { id }, title), weekTotals(w), rows.length ? table : null, rows.length ? list : null, omitted);
+}
+
+export function renderTransactions(snap) {
+  const tx = snap.transactions;
+  const head = pageHeading("Transactions");
+  if (tx === null || tx === undefined || typeof tx !== "object" || !Array.isArray(tx.weeks)) {
+    return h("div", { class: "page" }, head,
+      panel("Not available yet", emptyPanel("This snapshot has no transactions",
+        "Your spare-change exporter is older than this site and does not send purchases yet. Next step: update spare-change, then press Refresh.")));
+  }
+  const parts = [head, h("p", { class: "muted legend-line" }, TX_LEGEND)];
+  if (tx.weeks.length === 0) {
+    parts.push(panel("No purchases yet", emptyPanel("No purchases recorded yet",
+      "Purchases appear here once the invest job has recorded round-ups. Next step: run the invest job once in your private copy, then press Refresh.")));
+    return h("div", { class: "page" }, ...parts);
+  }
+  tx.weeks.slice(0, MAX_WEEKS).forEach((w, i) => parts.push(weekPanel(w || {}, i)));
+  if (tx.older_weeks_omitted === true) parts.push(h("p", { class: "muted" }, "Older weeks are not shown."));
+  return h("div", { class: "page" }, ...parts);
+}
+
 // ---------------------------------------------------------------- Health
 
 export function renderHealth(snap, env, nowMs) {
@@ -521,6 +596,7 @@ export const SCREENS = {
   "/": { title: "Overview", render: (snap, env, nowMs) => renderOverview(snap, env, nowMs) },
   "/holdings": { title: "Holdings", render: (snap) => renderHoldings(snap) },
   "/activity": { title: "Activity", render: (snap, env, nowMs) => renderActivity(snap, env, nowMs) },
+  "/transactions": { title: "Transactions", render: (snap) => renderTransactions(snap) },
   "/health": { title: "Health", render: (snap, env, nowMs) => renderHealth(snap, env, nowMs) },
 };
 

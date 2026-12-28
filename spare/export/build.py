@@ -3,7 +3,8 @@
 Read-only. Nothing here writes to the state, calls a bank or a broker, or imports spare.brain or
 spare.bot. Every number comes from the same core code the money path uses (Ledger, engine, config,
 guard); this module only checks the input first and maps the result onto the closed codes in
-spare.export.codes. Free text (merchants, ids, messages) is never copied into the output.
+spare.export.codes. Free text (ids, messages) is never copied into the output; the one exception is
+the merchant on a transaction row, which only leaves through spare.export.merchant.sanitize.
 
 Every failure is one of the fixed codes in spare.export.errors, printed to stderr as
 {"error": "<code>"}; there is never a traceback, a path or a value in it.
@@ -24,7 +25,7 @@ from .. import __version__
 from ..core import config as config_mod
 from ..core import engine, guard, shadow
 from ..core.ledger import EVENT_TYPES, Ledger
-from . import codes, reader, schema
+from . import codes, merchant, reader, schema
 from .errors import EXIT_CODES, ExportError
 
 MAX_EVENTS = 100_000
@@ -85,6 +86,13 @@ def _cents(value, low=0) -> int:
     return value
 
 
+def _paid(value) -> int | None:
+    """Amount paid, or None when the ledger has none (older ledgers) or it is not a sane integer."""
+    if type(value) is int and 0 < value <= MAX_EVENT_CENTS:
+        return value
+    return None
+
+
 def _id(value) -> str:
     if type(value) is not str or not _ID.fullmatch(value):
         raise _unreadable("id")
@@ -101,7 +109,8 @@ def _event(raw, known: frozenset[str]) -> dict:
         raise _unreadable("event type")
     event = {"type": kind, "at": _stamp(raw.get("at"))}
     if kind == "roundup":
-        event.update(txn_id=_id(raw.get("txn_id")), date=_day(raw.get("date")), cents=_cents(raw.get("cents")))
+        event.update(txn_id=_id(raw.get("txn_id")), date=_day(raw.get("date")), cents=_cents(raw.get("cents")),
+                     amount_cents=_paid(raw.get("amount_cents")), merchant=merchant.sanitize(raw.get("merchant")))
     elif kind == "buy":
         symbol = raw.get("symbol")
         if type(symbol) is not str or not _SYMBOL.fullmatch(symbol) or symbol not in known:
@@ -276,6 +285,43 @@ def _shadow(files: dict[str, bytes], price: str | None) -> tuple[int, int | None
     return invested, (value if value else None)
 
 
+# ---- transactions (docs/adr/0007) ----------------------------------------------------------------------
+
+def _transactions(events: list[dict], bought_cents: int, reasons: dict[str, str]) -> dict:
+    """Round-ups grouped by the ISO week of their date, newest week first, capped, with FIFO status.
+
+    Round-ups are matched to buy orders oldest first, in ledger append order. A round-up is committed when
+    the running total through it is covered by the non-voided buys; a straddling one is waiting. No ids."""
+    weeks: dict[tuple[int, int], list[dict]] = {}
+    running = 0
+    for e in events:
+        if e["type"] != "roundup":
+            continue
+        running += e["cents"]
+        row = {"date": e["date"], "merchant": e["merchant"], "paid_cents": e["amount_cents"],
+               "roundup_cents": e["cents"], "status": "committed" if 0 < running <= bought_cents else "waiting"}
+        weeks.setdefault(date.fromisoformat(e["date"]).isocalendar()[:2], []).append(row)
+    keys = sorted(weeks, reverse=True)
+    out, budget = [], schema.MAX_TXN_ROWS
+    for key in keys[:schema.MAX_TXN_WEEKS]:
+        rows = weeks[key]
+        rows.sort(key=lambda r: r["date"], reverse=True)  # stable: same-day rows keep ledger append order
+        shown = rows[:min(schema.MAX_TXN_ROWS_PER_WEEK, budget)]
+        budget -= len(shown)
+        paid = None if any(r["paid_cents"] is None for r in rows) else sum(r["paid_cents"] for r in rows)
+        out.append({"week": f"{key[0]}-W{key[1]:02d}", "start": date.fromisocalendar(key[0], key[1], 1).isoformat(),
+                    "count": len(rows), "paid_cents": paid, "roundup_cents": sum(r["roundup_cents"] for r in rows),
+                    "committed_cents": sum(r["roundup_cents"] for r in rows if r["status"] == "committed"),
+                    "rows_omitted": len(rows) - len(shown), "rows": shown})
+    if any(w["paid_cents"] is None for w in out):
+        reasons["transactions.weeks.paid_cents"] = "no_data"
+    shown_rows = [r for w in out for r in w["rows"]]
+    for field in ("paid_cents", "merchant"):
+        if any(r[field] is None for r in shown_rows):
+            reasons[f"transactions.rows.{field}"] = "no_data"
+    return {"weeks": out, "older_weeks_omitted": len(keys) > schema.MAX_TXN_WEEKS}
+
+
 # ---- the snapshot -----------------------------------------------------------------------------------
 
 def _alert_code(event: dict) -> str:
@@ -318,6 +364,7 @@ def build_snapshot(files: reader.StateFiles, *, as_of: date, now: datetime, sour
         last_buy = ledger.last_buy_date()
         voided = ledger.voided_order_ids()
         buys = ledger.of_type("buy")
+        bought_cents = sum(e["notional_cents"] for e in ledger.buys())  # orders placed, voided ones excluded
 
     week = as_of.isocalendar()[:2]
     roundups_week = sum(e["cents"] for e in events
@@ -426,6 +473,8 @@ def build_snapshot(files: reader.StateFiles, *, as_of: date, now: datetime, sour
     alerts = [{"at": e["at"], "code": _alert_code(e)} for e in reversed(events)
               if e["type"] == "alert" or (e["type"] == "reconciled" and e.get("void"))][:schema.MAX_ALERTS]
 
+    transactions = _transactions(events, bought_cents, reasons)
+
     # runs, freshness
     last_run, last_run_reason = _last_run(data, as_of)
     run_out = last_run or {k: None for k in ("day", "at", "status", "ok", "age_days")}
@@ -497,6 +546,7 @@ def build_snapshot(files: reader.StateFiles, *, as_of: date, now: datetime, sour
         "freshness": {"stale": stale_reason != "none", "stale_reason": stale_reason},
         "bank": {"status": None, "last_sync_at": None, "last_reconciliation_at": None, "workflow_run_id": None},
         "execution_state": None,
+        "transactions": transactions,
     }
 
 
@@ -537,6 +587,7 @@ def schema_info() -> dict:
     """What `--schema` prints: the contract in machine-readable form."""
     return {"schema_version": schema.SCHEMA_VERSION, "schema_minor": schema.SCHEMA_MINOR,
             "supported_majors": list(schema.SUPPORTED_MAJORS), "top_keys": list(schema.TOP_KEYS),
+            "optional_top_keys": list(schema.OPTIONAL_TOP_KEYS),
             "enums": {name.lower(): list(getattr(codes, name)) for name in codes.__all__},
             "nullable": {path: sorted(r) for path, r in schema.NULLABLE.items()}}
 

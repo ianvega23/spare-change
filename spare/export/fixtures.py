@@ -15,23 +15,25 @@ from ..core import engine, shadow
 from ..core.ledger import Ledger
 from ..core.state import State
 
-SCENARIOS = ("healthy", "empty", "stale", "paused", "dry_run", "relink")
+SCENARIOS = ("healthy", "empty", "stale", "paused", "dry_run", "relink", "transactions")
 AS_OF = {name: "2026-03-04" for name in SCENARIOS}
 AS_OF["empty"] = "2026-03-02"
 
 TARGETS = {"BND": 0.2, "SGOV": 0.15, "VNQ": 0.1, "VTI": 0.35, "VXUS": 0.2}
 SLICES = {"BND": 800, "SGOV": 600, "VNQ": 400, "VTI": 1400, "VXUS": 800}  # one $40 buy
 BUY_PRICE, NOW_PRICE = "250.00", "260.00"  # VTI, so the all-VTI shadow is worth exactly +4%
-MERCHANTS = ("Example Coffee", "Example Grocer", "Example Fuel", "Example Books")
+# The only merchants a fixture or a public golden may contain (docs/adr/0007).
+MERCHANTS = ("Corner Bakery Demo", "Example Fuel", "Sample Grocer", "Demo Books")
 
 
 class FixtureError(Exception):
     pass
 
 
-def _roundup(ledger: Ledger, n: int, day: str, cents: int) -> None:
+def _roundup(ledger: Ledger, n: int, day: str, cents: int, paid: bool = True) -> None:
+    extra = {"amount_cents": 10_000 - cents} if paid else {}  # older ledgers have no amount_cents
     ledger.append("roundup", at=f"{day}T09:00:00+00:00", txn_id=f"fixture-{n:04d}", date=day,
-                  cents=cents, amount_cents=10_000 - cents, merchant=MERCHANTS[n % len(MERCHANTS)])
+                  cents=cents, merchant=MERCHANTS[n % len(MERCHANTS)], **extra)
 
 
 def _buy_batch(ledger: Ledger, day: str, previous: str, ids: list[str]) -> str:
@@ -43,8 +45,8 @@ def _buy_batch(ledger: Ledger, day: str, previous: str, ids: list[str]) -> str:
     return batch
 
 
-def _history(ledger: Ledger, current: list[tuple[str, int]]) -> None:
-    """Three weekly buys of $40 (Feb 16, Feb 23, Mar 2), then this week's round-ups."""
+def _history(ledger: Ledger, current: list[tuple[str, int]]) -> str:
+    """Three weekly buys of $40 (Feb 16, Feb 23, Mar 2), then this week's round-ups. Returns the last batch id."""
     n, batch, ids = 0, "", []
     for buy_day, days in (("2026-02-16", ("09", "10", "11", "12")), ("2026-02-23", ("16", "17", "18", "19")),
                           ("2026-03-02", ("23", "24", "25", "26"))):
@@ -57,6 +59,7 @@ def _history(ledger: Ledger, current: list[tuple[str, int]]) -> None:
     for day, cents in current:
         n += 1
         _roundup(ledger, n, day, cents)
+    return batch
 
 
 def _write_common(state: State, name: str) -> None:
@@ -97,7 +100,16 @@ def write(out: str | os.PathLike, scenario: str) -> Path:
             _roundup(ledger, i, f"2026-03-0{2 + i % 3}", cents)
         _last_run(state, "2026-03-04", "dry_run")
         return root
-    if scenario == "relink":
+    if scenario == "transactions":
+        # healthy's history, then: this week's round-ups (the last has no amount_cents, an older-ledger row),
+        # a Sunday round-up posted late (ISO week of Mar 1 is the week before), and the Mar 2 VTI order voided,
+        # so its $14 goes back to waiting and a past week ends up part committed, part waiting.
+        batch = _history(ledger, [("2026-03-02", 425), ("2026-03-03", 425)])
+        _roundup(ledger, 15, "2026-03-04", 425, paid=False)
+        _roundup(ledger, 16, "2026-03-01", 300)
+        ledger.append("reconciled", at="2026-03-04T14:00:00+00:00", void=True, status="canceled",
+                      client_order_id=engine.client_order_id(batch, "VTI"))
+    elif scenario == "relink":
         _history(ledger, [("2026-03-02", 638), ("2026-03-03", 637)])
         ledger.append("alert", at="2026-03-04T14:05:00+00:00", kind="relink",
                       message="Your bank needs you to sign in again")

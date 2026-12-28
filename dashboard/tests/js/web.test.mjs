@@ -72,8 +72,8 @@ test("dates, timestamps and ages", () => {
 
 // ---------------------------------------------------------------- screens
 
-const SCREENS = ["renderOverview", "renderHoldings", "renderActivity"];
-for (const name of ["healthy", "empty", "stale", "paused", "dry_run", "relink"]) {
+const SCREENS = ["renderOverview", "renderHoldings", "renderActivity", "renderTransactions"];
+for (const name of ["healthy", "empty", "stale", "paused", "dry_run", "relink", "transactions"]) {
   test(`every screen renders ${name} without junk text`, () => {
     const snap = golden(name);
     const trees = SCREENS.map((s) => R[s](snap)).concat(R.renderHealth(snap, env(snap), NOW));
@@ -180,7 +180,8 @@ test("activity: recent buys appear in the wide table and the narrow stacked list
   const snap = golden("healthy");
   const s = text(R.renderActivity(snap));
   for (const b of snap.recent_buys) {
-    assert.equal(s.split(b.symbol).length - 1, 2, `${b.symbol} should be in the table and in the list`);
+    const rows = snap.recent_buys.filter((x) => x.symbol === b.symbol).length;
+    assert.equal(s.split(b.symbol).length - 1, 2 * rows, `${b.symbol} should be in the table and in the list, once per row`);
   }
 });
 
@@ -202,7 +203,7 @@ test("health: versions, commit, reasons, never the alias or expected_remote", ()
   snap.account_alias = "abcdef0123456789abcdef";
   snap.state_commit = "a".repeat(40);
   const s = text(R.renderHealth(snap, env(snap), NOW));
-  assert.match(s, /Snapshot schema1\.0/);
+  assert.match(s, /Snapshot schema1\.1/);
   assert.match(s, /spare-change 0\.1\.0/);
   assert.match(s, /a{40}/);
   assert.doesNotMatch(s, /Present/);
@@ -305,6 +306,8 @@ test("routes", () => {
   assert.equal(R.routeFromHash("#/"), "/");
   assert.equal(R.routeFromHash("#/holdings"), "/holdings");
   assert.equal(R.routeFromHash("#/health"), "/health");
+  assert.equal(R.routeFromHash("#/transactions"), "/transactions");
+  assert.equal(R.SCREENS["/transactions"].title, "Transactions");
   assert.equal(R.routeFromHash("#/nope"), null);
   assert.equal(R.routeFromHash("#/constructor"), null);
 });
@@ -513,4 +516,109 @@ test("plain wording: no hype or forecast words on any screen", () => {
   const snap = golden("healthy");
   const all = ["/", "/holdings", "/activity", "/health"].map((r) => text(R.SCREENS[r].render(snap, env(snap), NOW))).join(" ");
   assert.doesNotMatch(all, /\b(amazing|supercharge|boost|unlock|seamless|growth|returns?|gains?|profit)\b/i);
+});
+
+// ---------------------------------------------------------------- Transactions
+
+test("transactions: weeks newest first with headings, totals and rows from the snapshot", () => {
+  const snap = golden("transactions");
+  const tree = R.renderTransactions(snap);
+  const s = text(tree);
+  assert.match(s, /Week of Mon 2 Mar 2026/);
+  assert.match(s, /Week of Mon 23 Feb 2026/);
+  assert.ok(s.indexOf("Week of Mon 2 Mar 2026") < s.indexOf("Week of Mon 23 Feb 2026"));
+  assert.match(s, /Round-ups are matched to buy orders oldest first\. An order placed is not a confirmed fill\./);
+  for (const w of snap.transactions.weeks) {
+    assert.ok(s.includes(fmt.formatCents(w.roundup_cents)));
+    assert.ok(s.includes(fmt.formatCents(w.committed_cents)));
+    for (const r of w.rows) {
+      assert.ok(s.includes(r.merchant));
+      assert.ok(s.includes(fmt.formatDate(r.date)));
+      assert.ok(s.includes(fmt.formatCents(r.roundup_cents)));
+    }
+  }
+  assert.match(s, /In an order/);
+  assert.match(s, /Waiting for the next buy/);
+  assert.doesNotMatch(s, /[Ii]nvested|[Ff]illed/);
+  // wide table and narrow list both present, one pair per week
+  assert.equal(findAll(tree, (e) => e.tagName === "table").length, snap.transactions.weeks.length);
+  assert.equal(findAll(tree, (e) => e.tagName === "ul" && e.getAttribute("class") === "txns narrow-only").length, snap.transactions.weeks.length);
+});
+
+test("transactions: null paid shows Unknown for the row and the week, never zero", () => {
+  const snap = golden("transactions");
+  const week = snap.transactions.weeks[0];
+  assert.equal(week.paid_cents, null);
+  const s = text(R.renderTransactions(snap));
+  assert.match(s, /Paid\s*Unknown/);
+  const solo = { ...snap, transactions: { weeks: [{ ...week, rows: [{ ...week.rows[0], merchant: null, paid_cents: null }] , count: 1, rows_omitted: 0 }], older_weeks_omitted: false } };
+  const t = text(R.renderTransactions(solo));
+  assert.doesNotMatch(t, /undefined|NaN|null/);
+  assert.match(t, /Unknown/);
+});
+
+test("transactions: omitted rows and older weeks are said plainly", () => {
+  const snap = golden("transactions");
+  const w = { ...snap.transactions.weeks[0], rows_omitted: 7 };
+  const s = text(R.renderTransactions({ ...snap, transactions: { weeks: [w], older_weeks_omitted: true } }));
+  assert.match(s, /7 more purchases in this week are not shown/);
+  assert.match(s, /Older weeks are not shown/);
+  assert.doesNotMatch(text(R.renderTransactions(snap)), /not shown/);
+});
+
+test("transactions: absent (older producer) is a clear not-available panel", () => {
+  const snap = { ...golden("healthy") };
+  delete snap.transactions;
+  const s = text(R.renderTransactions(snap));
+  assert.match(s, /Not available yet/);
+  assert.match(s, /update spare-change/);
+  assert.doesNotMatch(s, /Week of/);
+});
+
+test("transactions: zero weeks is a friendly first-run empty state", () => {
+  const snap = { ...golden("healthy"), transactions: { weeks: [], older_weeks_omitted: false } };
+  const s = text(R.renderTransactions(snap));
+  assert.match(s, /No purchases recorded yet/);
+  assert.match(s, /Next step/);
+});
+
+test("transactions: merchant is text only, hostile text creates no elements or attributes", () => {
+  const snap = golden("transactions");
+  const evil = '<img src=x onerror=alert(1)> {{x}} "quoted"';
+  const w = snap.transactions.weeks[0];
+  const hostile = { ...snap, transactions: { weeks: [{ ...w, rows: w.rows.map((r) => ({ ...r, merchant: evil })) }], older_weeks_omitted: false } };
+  const tree = R.renderTransactions(hostile);
+  // The dashboard re-checks the merchant pattern, so hostile text is replaced, never shown.
+  assert.ok(!text(tree).includes("onerror") && !text(tree).includes("{{x}}"));
+  assert.ok(text(tree).includes("Unknown"));
+  // Text inside the allowed character set is shown as plain text.
+  const ok = { ...snap, transactions: { weeks: [{ ...w, rows: w.rows.map((r) => ({ ...r, merchant: "A&B Co. #5 (x)" })) }], older_weeks_omitted: false } };
+  assert.ok(text(R.renderTransactions(ok)).includes("A&B Co. #5 (x)"));
+  assert.equal(findAll(tree, (e) => e.tagName === "img").length, 0);
+  assert.equal(findAll(tree, (e) => e.hasAttribute("title") || e.hasAttribute("style")).length, 0);
+  const attrs = findAll(tree, () => true).flatMap((e) => [...e.attrs.values()]);
+  assert.ok(attrs.every((v) => !v.includes("onerror")));
+});
+
+test("transactions: status chips carry a shape and text", () => {
+  const tree = R.renderTransactions(golden("transactions"));
+  const chips = findAll(tree, (e) => (e.getAttribute("class") || "").startsWith("chip "));
+  assert.ok(chips.length > 0);
+  for (const c of chips) assert.equal(findAll(c, (e) => (e.getAttribute("class") || "").startsWith("shape ")).length, 1);
+  assert.equal(copy.TX_STATUS.committed.label, "In an order");
+  assert.equal(copy.TX_STATUS.waiting.label, "Waiting for the next buy");
+});
+
+test("transactions: a merchant outside the allowed characters shows Unknown, and rendering is capped", () => {
+  const snap = golden("transactions");
+  const hostile = ["‮evil", "<script>x</script>", "a".repeat(41), "", null, 5];
+  const wk = snap.transactions.weeks[0];
+  wk.rows = hostile.map((m) => ({ ...wk.rows[0], merchant: m }));
+  const out = text(R.renderTransactions(snap));
+  assert.ok(!out.includes("evil") && !out.includes("<script>") && !out.includes("aaaa"));
+  assert.ok(out.includes("Unknown"));
+  const many = golden("transactions");
+  many.transactions.weeks = Array.from({ length: 30 }, () => ({ ...many.transactions.weeks[0], rows: Array.from({ length: 500 }, () => ({ ...many.transactions.weeks[0].rows[0] })) }));
+  const big = text(R.renderTransactions(many));
+  assert.equal(big.split("Corner Bakery Demo").length - 1 <= 8 * 100 * 2, true);
 });

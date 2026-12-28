@@ -15,7 +15,7 @@ from pathlib import Path
 
 from .config import Config
 
-FIXTURES = ("healthy", "empty", "stale", "paused", "dry_run", "relink", "incompatible")
+FIXTURES = ("healthy", "empty", "stale", "paused", "dry_run", "relink", "transactions", "incompatible")
 # simulated failure -> (exit code, exporter error code or None)
 FAILURES = {
     "state_empty": (3, "state_empty"),

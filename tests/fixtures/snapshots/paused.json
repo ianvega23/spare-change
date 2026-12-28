@@ -184,7 +184,7 @@
   ],
   "roundups_since_last_buy_cents": 1275,
   "roundups_week_cents": 1275,
-  "schema_minor": 0,
+  "schema_minor": 1,
   "schema_version": 1,
   "shadow": {
     "comparison_enabled": false,
@@ -217,6 +217,160 @@
       }
     ],
     "status": "valid"
+  },
+  "transactions": {
+    "older_weeks_omitted": false,
+    "weeks": [
+      {
+        "committed_cents": 0,
+        "count": 3,
+        "paid_cents": 28725,
+        "roundup_cents": 1275,
+        "rows": [
+          {
+            "date": "2026-03-04",
+            "merchant": "Demo Books",
+            "paid_cents": 9575,
+            "roundup_cents": 425,
+            "status": "waiting"
+          },
+          {
+            "date": "2026-03-03",
+            "merchant": "Sample Grocer",
+            "paid_cents": 9575,
+            "roundup_cents": 425,
+            "status": "waiting"
+          },
+          {
+            "date": "2026-03-02",
+            "merchant": "Example Fuel",
+            "paid_cents": 9575,
+            "roundup_cents": 425,
+            "status": "waiting"
+          }
+        ],
+        "rows_omitted": 0,
+        "start": "2026-03-02",
+        "week": "2026-W10"
+      },
+      {
+        "committed_cents": 4000,
+        "count": 4,
+        "paid_cents": 36000,
+        "roundup_cents": 4000,
+        "rows": [
+          {
+            "date": "2026-02-26",
+            "merchant": "Corner Bakery Demo",
+            "paid_cents": 9000,
+            "roundup_cents": 1000,
+            "status": "committed"
+          },
+          {
+            "date": "2026-02-25",
+            "merchant": "Demo Books",
+            "paid_cents": 9000,
+            "roundup_cents": 1000,
+            "status": "committed"
+          },
+          {
+            "date": "2026-02-24",
+            "merchant": "Sample Grocer",
+            "paid_cents": 9000,
+            "roundup_cents": 1000,
+            "status": "committed"
+          },
+          {
+            "date": "2026-02-23",
+            "merchant": "Example Fuel",
+            "paid_cents": 9000,
+            "roundup_cents": 1000,
+            "status": "committed"
+          }
+        ],
+        "rows_omitted": 0,
+        "start": "2026-02-23",
+        "week": "2026-W09"
+      },
+      {
+        "committed_cents": 4000,
+        "count": 4,
+        "paid_cents": 36000,
+        "roundup_cents": 4000,
+        "rows": [
+          {
+            "date": "2026-02-19",
+            "merchant": "Corner Bakery Demo",
+            "paid_cents": 9000,
+            "roundup_cents": 1000,
+            "status": "committed"
+          },
+          {
+            "date": "2026-02-18",
+            "merchant": "Demo Books",
+            "paid_cents": 9000,
+            "roundup_cents": 1000,
+            "status": "committed"
+          },
+          {
+            "date": "2026-02-17",
+            "merchant": "Sample Grocer",
+            "paid_cents": 9000,
+            "roundup_cents": 1000,
+            "status": "committed"
+          },
+          {
+            "date": "2026-02-16",
+            "merchant": "Example Fuel",
+            "paid_cents": 9000,
+            "roundup_cents": 1000,
+            "status": "committed"
+          }
+        ],
+        "rows_omitted": 0,
+        "start": "2026-02-16",
+        "week": "2026-W08"
+      },
+      {
+        "committed_cents": 4000,
+        "count": 4,
+        "paid_cents": 36000,
+        "roundup_cents": 4000,
+        "rows": [
+          {
+            "date": "2026-02-12",
+            "merchant": "Corner Bakery Demo",
+            "paid_cents": 9000,
+            "roundup_cents": 1000,
+            "status": "committed"
+          },
+          {
+            "date": "2026-02-11",
+            "merchant": "Demo Books",
+            "paid_cents": 9000,
+            "roundup_cents": 1000,
+            "status": "committed"
+          },
+          {
+            "date": "2026-02-10",
+            "merchant": "Sample Grocer",
+            "paid_cents": 9000,
+            "roundup_cents": 1000,
+            "status": "committed"
+          },
+          {
+            "date": "2026-02-09",
+            "merchant": "Example Fuel",
+            "paid_cents": 9000,
+            "roundup_cents": 1000,
+            "status": "committed"
+          }
+        ],
+        "rows_omitted": 0,
+        "start": "2026-02-09",
+        "week": "2026-W07"
+      }
+    ]
   },
   "valuation": {
     "day": "2026-03-04",

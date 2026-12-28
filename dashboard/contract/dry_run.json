@@ -113,7 +113,7 @@
   "recent_buys": [],
   "roundups_since_last_buy_cents": 3050,
   "roundups_week_cents": 3050,
-  "schema_minor": 0,
+  "schema_minor": 1,
   "schema_version": 1,
   "shadow": {
     "comparison_enabled": false,
@@ -146,6 +146,106 @@
       }
     ],
     "status": "valid"
+  },
+  "transactions": {
+    "older_weeks_omitted": false,
+    "weeks": [
+      {
+        "committed_cents": 0,
+        "count": 12,
+        "paid_cents": 116950,
+        "roundup_cents": 3050,
+        "rows": [
+          {
+            "date": "2026-03-04",
+            "merchant": "Sample Grocer",
+            "paid_cents": 9746,
+            "roundup_cents": 254,
+            "status": "waiting"
+          },
+          {
+            "date": "2026-03-04",
+            "merchant": "Example Fuel",
+            "paid_cents": 9746,
+            "roundup_cents": 254,
+            "status": "waiting"
+          },
+          {
+            "date": "2026-03-04",
+            "merchant": "Corner Bakery Demo",
+            "paid_cents": 9746,
+            "roundup_cents": 254,
+            "status": "waiting"
+          },
+          {
+            "date": "2026-03-04",
+            "merchant": "Demo Books",
+            "paid_cents": 9745,
+            "roundup_cents": 255,
+            "status": "waiting"
+          },
+          {
+            "date": "2026-03-03",
+            "merchant": "Example Fuel",
+            "paid_cents": 9746,
+            "roundup_cents": 254,
+            "status": "waiting"
+          },
+          {
+            "date": "2026-03-03",
+            "merchant": "Corner Bakery Demo",
+            "paid_cents": 9746,
+            "roundup_cents": 254,
+            "status": "waiting"
+          },
+          {
+            "date": "2026-03-03",
+            "merchant": "Demo Books",
+            "paid_cents": 9746,
+            "roundup_cents": 254,
+            "status": "waiting"
+          },
+          {
+            "date": "2026-03-03",
+            "merchant": "Sample Grocer",
+            "paid_cents": 9746,
+            "roundup_cents": 254,
+            "status": "waiting"
+          },
+          {
+            "date": "2026-03-02",
+            "merchant": "Demo Books",
+            "paid_cents": 9746,
+            "roundup_cents": 254,
+            "status": "waiting"
+          },
+          {
+            "date": "2026-03-02",
+            "merchant": "Sample Grocer",
+            "paid_cents": 9746,
+            "roundup_cents": 254,
+            "status": "waiting"
+          },
+          {
+            "date": "2026-03-02",
+            "merchant": "Example Fuel",
+            "paid_cents": 9746,
+            "roundup_cents": 254,
+            "status": "waiting"
+          },
+          {
+            "date": "2026-03-02",
+            "merchant": "Corner Bakery Demo",
+            "paid_cents": 9745,
+            "roundup_cents": 255,
+            "status": "waiting"
+          }
+        ],
+        "rows_omitted": 0,
+        "start": "2026-03-02",
+        "week": "2026-W10"
+      }
+    ]
   },
   "valuation": {
     "day": "2026-03-04",

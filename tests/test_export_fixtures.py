@@ -11,7 +11,7 @@ from spare.core.ledger import Ledger
 from spare.core.state import State
 from spare.export import fixtures
 
-NAMES = ("healthy", "empty", "stale", "paused", "dry_run", "relink")
+NAMES = ("healthy", "empty", "stale", "paused", "dry_run", "relink", "transactions")
 
 
 class Fixtures(unittest.TestCase):

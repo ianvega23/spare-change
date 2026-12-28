@@ -125,7 +125,10 @@ class Semantics(Base):
                 self.assertNotIsInstance(node, float)
         walk(snap)
         self.assertNotIn(CANARY, json.dumps(snap))
-        self.assertNotIn("Example", json.dumps(snap))  # merchants never leave
+        # merchant text leaves at exactly one path (docs/adr/0007); nothing else carries it
+        stripped = {k: v for k, v in snap.items() if k != "transactions"}
+        self.assertNotIn("Example", json.dumps(stripped))
+        self.assertTrue(snap["transactions"]["weeks"])
         self.assertEqual([a["code"] for a in snap["alerts"]], ["other"])
 
     def test_account_alias_stays_null_until_it_can_be_keyed(self):

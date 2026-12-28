@@ -1,12 +1,12 @@
 {
   "snapshot_schema_major": 1,
-  "snapshot_schema_minor": 0,
+  "snapshot_schema_minor": 1,
   "tested_spare_change_commit": null,
   "goldens": {
-    "files": ["healthy", "empty", "stale", "paused", "dry_run", "relink", "incompatible"],
-    "copied_from": "spare-change branch export/snapshot-schema (not merged, not tagged)",
-    "copied_from_commit": "e9609aac11ddbc31bb01746d7ea2cad1868fd9e7",
-    "spec": "docs/snapshot-v1.md in that commit"
+    "files": ["healthy", "empty", "stale", "paused", "dry_run", "relink", "transactions", "incompatible"],
+    "copied_from": "spare-change tests/fixtures/snapshots/ on branch feature/transactions-and-setup, based on the commit below plus its uncommitted export changes (regenerate and update this after merge)",
+    "copied_from_commit": "a765ff0537977fdb57a7701194572ce3804bdd4d",
+    "spec": "docs/snapshot-v1.md and docs/adr/0007-transactions-in-snapshot.md in that branch"
   },
-  "note": "tested_spare_change_commit stays null until spare-change tags snapshot-v1. The seven goldens are copied unchanged from the commit above; healthy.minimal.json is a hand-made stub used only by the bridge tests."
+  "note": "tested_spare_change_commit stays null until spare-change tags a release with schema minor 1. The goldens are byte copies of spare-change's tests/fixtures/snapshots/*.json (minor 1: they carry the optional `transactions` key; the merchants in them come from an invented list). healthy.minimal.json is a hand-made stub (minor 0, no `transactions`) used only by the bridge tests; it proves the key is optional."
 }

@@ -84,7 +84,7 @@
   "recent_buys": [],
   "roundups_since_last_buy_cents": 0,
   "roundups_week_cents": 0,
-  "schema_minor": 0,
+  "schema_minor": 1,
   "schema_version": 1,
   "shadow": {
     "comparison_enabled": false,
@@ -96,6 +96,10 @@
   "targets": {
     "items": [],
     "status": "none"
+  },
+  "transactions": {
+    "older_weeks_omitted": false,
+    "weeks": []
   },
   "valuation": {
     "day": null,
