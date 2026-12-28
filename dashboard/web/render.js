@@ -1,0 +1,430 @@
+// Screens and always-visible parts. Every function returns DOM built with dom.js (text nodes only).
+// Rules: null is never shown as zero; execution_state null is never shown as idle; money comes from integer
+// cents through format.js. Nothing here calculates money; the one derived figure is the drift label,
+// a display-only subtraction of two bps values the snapshot already holds.
+import { h, setAttrs, cloneTemplate } from "./dom.js";
+import {
+  UNKNOWN, isInt, formatCents, formatCentsShort, formatBps, formatDriftBps, formatDate, formatTimestamp,
+  formatAge, formatDays, formatCount, weekdayName, secondsSince,
+} from "./format.js";
+import {
+  CAVEAT, MODES, MODE_UNKNOWN, BLOCKERS, ALERTS, RUN_STATUSES, STALE_REASONS, EXECUTION_STATES, NULL_REASONS,
+  STATE_SOURCES, FILL_STATES, errorInfo, lookup,
+} from "./copy.js";
+
+export const PAGE_AGE_NOTICE_S = 600;
+export const SUPPORTED_MAJORS = [1];
+
+// ---------------------------------------------------------------- small pieces
+
+export function chip(tone, shape, text) {
+  return h("span", { class: `chip chip-${tone}` }, h("span", { class: `shape shape-${shape}`, "aria-hidden": "true" }), text);
+}
+
+function value(text) {
+  return h("span", { class: text === UNKNOWN ? "unknown" : null }, text);
+}
+
+function reason(snap, path) {
+  const code = snap && snap.reasons ? snap.reasons[path] : null;
+  return lookup(NULL_REASONS, code);
+}
+
+function tile(label, valueNode, ...notes) {
+  return h("div", { class: "tile" },
+    h("dt", null, label),
+    h("dd", { class: "tile-value" }, valueNode),
+    ...notes.filter(Boolean).map((n) => h("dd", { class: "tile-note" }, n)));
+}
+
+function panel(title, ...body) {
+  return h("section", { class: "panel" }, title ? h("h2", null, title) : null, ...body);
+}
+
+function pageHeading(text) {
+  return h("h1", { id: "page-title", tabindex: "-1" }, text);
+}
+
+function pair(label, node) {
+  return [h("dt", null, label), h("dd", null, node)];
+}
+
+function emptyPanel(title, text) {
+  return h("div", { class: "empty" }, h("p", { class: "empty-title" }, title), text ? h("p", { class: "muted" }, text) : null);
+}
+
+function timeEl(iso, text) {
+  return typeof iso === "string" ? h("time", { datetime: iso }, text) : text;
+}
+
+// ---------------------------------------------------------------- always-visible parts
+
+export function modeInfo(snap) {
+  return (snap && lookup(MODES, snap.mode)) || MODE_UNKNOWN;
+}
+
+export function renderModeBadge(snap) {
+  const m = modeInfo(snap);
+  return h("p", { class: `chip chip-${m.tone} mode`, role: "group", "aria-label": `Mode: ${m.label}` },
+    h("span", { class: `shape shape-${m.shape}`, "aria-hidden": "true" }), m.label);
+}
+
+export function renderAsOf(env, nowMs) {
+  const snap = env && env.snapshot;
+  if (!snap) return h("p", { class: "asof muted" }, "No snapshot loaded");
+  const age = secondsSince(env.fetched_at, nowMs);
+  return h("p", { class: "asof" },
+    "As of ", timeEl(snap.as_of, formatDate(snap.as_of)),
+    h("span", { class: "muted" }, age === null ? "" : `, fetched ${formatAge(age)}`));
+}
+
+function notice(tone, shape, title, text, action) {
+  return h("div", { class: `notice notice-${tone}` },
+    h("span", { class: `shape shape-${shape}`, "aria-hidden": "true" }),
+    h("div", { class: "notice-body" }, h("p", { class: "notice-title" }, title), text ? h("p", null, text) : null),
+    action || null);
+}
+
+// ctx: { onRetry }. Returns an array of notices (possibly empty).
+export function renderNotices(env, nowMs, ctx = {}) {
+  const out = [];
+  const snap = env && env.snapshot;
+  if (snap && env.stale && env.error) {
+    const info = errorInfo(env.error);
+    const age = secondsSince(env.fetched_at, nowMs);
+    const n = notice("warn", "triangle", "Showing the last good snapshot",
+      `The refresh failed: ${info.title}. ${info.hint} This snapshot was fetched ${age === null ? "earlier" : formatAge(age)}.`);
+    const b = h("button", { type: "button", class: "btn" }, "Retry");
+    if (ctx.onRetry) b.addEventListener("click", ctx.onRetry);
+    n.append(b);
+    out.push(n);
+  }
+  if (snap && snap.freshness && snap.freshness.stale === true) {
+    const why = lookup(STALE_REASONS, snap.freshness.stale_reason) || "The snapshot reports that it is stale.";
+    const days = snap.last_run && isInt(snap.last_run.age_days) && snap.freshness.stale_reason === "run_old"
+      ? ` Last run: ${formatDays(snap.last_run.age_days)} ago.` : "";
+    out.push(notice("warn", "triangle", "This snapshot is stale", why + days));
+  }
+  if (snap && env.identity_changed) {
+    out.push(notice("info", "diamond", "Mode or account changed since the last load",
+      "Check the mode badge before relying on these numbers."));
+  }
+  if (snap && !env.stale) {
+    const age = secondsSince(env.fetched_at, nowMs);
+    if (age !== null && age >= PAGE_AGE_NOTICE_S) {
+      out.push(notice("info", "ring", `Fetched ${formatAge(age)}`, "Refresh to check for newer state."));
+    }
+  }
+  return out;
+}
+
+export function renderCaveat() {
+  return h("p", { class: "caveat" }, CAVEAT);
+}
+
+// ---------------------------------------------------------------- global states
+
+export function renderSkeleton() {
+  const bar = (cls) => h("div", { class: `skel ${cls}`, "aria-hidden": "true" });
+  return h("div", { class: "page", "aria-busy": "true" },
+    h("h1", { id: "page-title", tabindex: "-1" }, "Loading"),
+    h("p", { class: "muted" }, "Loading snapshot"),
+    bar("skel-wide"), bar("skel-tile"), bar("skel-tile"), bar("skel-wide"));
+}
+
+export function renderIncompatible(ctx = {}) {
+  const retry = h("button", { type: "button", class: "btn" }, "Check again");
+  if (ctx.onRetry) retry.addEventListener("click", ctx.onRetry);
+  return h("div", { class: "page full" },
+    h("h1", { id: "page-title", tabindex: "-1" }, "Incompatible versions"),
+    h("p", null, `This site reads snapshot version ${SUPPORTED_MAJORS.join(", ")}. Your spare-change exports a different version, so nothing is shown.`),
+    h("p", null, "Fix: update this site and spare-change so the versions match, run python -m spare_site doctor, then check again."),
+    retry);
+}
+
+export function renderSetup(ctx = {}) {
+  const retry = h("button", { type: "button", class: "btn" }, "Retry");
+  if (ctx.onRetry) retry.addEventListener("click", ctx.onRetry);
+  return h("div", { class: "page" },
+    h("h1", { id: "page-title", tabindex: "-1" }, "No state found yet"),
+    h("p", null, "The exporter ran, but there is no ledger to show. That is expected before the invest job has run for the first time."),
+    h("section", { class: "panel" },
+      h("h2", null, "Set up"),
+      h("ol", { class: "steps" },
+        h("li", null, "Check your setup: ", h("code", null, "python -m spare_site doctor")),
+        h("li", null, "Run the invest job once in your private spare-change copy so the state branch gets a ledger."),
+        h("li", null, "Or look around with sample data: stop this server and run ", h("code", null, "python -m spare_site --fixture healthy"), "."))),
+    retry);
+}
+
+export function renderError(error, ctx = {}) {
+  const info = errorInfo(error);
+  if (info.setup) return renderSetup(ctx);
+  const retry = h("button", { type: "button", class: "btn" }, "Retry");
+  if (ctx.onRetry) retry.addEventListener("click", ctx.onRetry);
+  const exit = error && isInt(error.exit_code) ? `, exit ${error.exit_code}` : "";
+  return h("div", { class: "page" },
+    h("h1", { id: "page-title", tabindex: "-1" }, info.title),
+    h("div", { class: "notice notice-danger" },
+      h("span", { class: "shape shape-square", "aria-hidden": "true" }),
+      h("div", { class: "notice-body" },
+        error && error.message && info.key === info.code ? h("p", null, error.message) : null,
+        h("p", null, h("strong", null, "Fix: "), info.hint))),
+    h("p", { class: "muted" }, `Error code: ${info.key}${exit}`),
+    retry);
+}
+
+export function renderNotFound() {
+  return h("div", { class: "page" }, pageHeading("Page not found"),
+    h("p", null, h("a", { href: "#/" }, "Go to Overview")));
+}
+
+// ---------------------------------------------------------------- Overview
+
+function executionPanel(snap) {
+  const state = snap.execution_state;
+  const label = lookup(EXECUTION_STATES, state);
+  if (label) {
+    return panel("Execution state", h("p", { class: "big" }, chip(state === "outcome_unknown" ? "warn" : "info", "ring", label)));
+  }
+  return panel("Execution state",
+    h("p", { class: "big" }, chip("neutral", "ring", "Not reported yet")),
+    h("p", { class: "muted" }, `${reason(snap, "execution_state") || "Not available"}. This is not the same as idle: the site cannot tell whether an order is in flight.`));
+}
+
+function monthTile(snap) {
+  const cap = snap.config && snap.config.monthly_cap_cents;
+  const invested = snap.invested_month_cents;
+  const bar = isInt(cap) && isInt(invested) && cap > 0
+    ? h("progress", { value: invested > cap ? cap : invested < 0 ? 0 : invested, max: cap, "aria-label": "Invested this month against the monthly cap" })
+    : null;
+  return h("div", { class: "tile tile-wide" },
+    h("dt", null, "Invested this month"),
+    h("dd", { class: "tile-value" }, value(formatCents(invested))),
+    bar ? h("dd", { class: "tile-note" }, bar) : null,
+    h("dd", { class: "tile-note" }, `Room left: ${formatCents(snap.month_room_cents)} of ${formatCentsShort(cap)} monthly cap`));
+}
+
+function nextBuyPanel(snap) {
+  const nb = snap.next_buy || {};
+  const blockers = Array.isArray(nb.blockers) ? nb.blockers : null;
+  return panel("Next buy",
+    h("dl", { class: "facts" },
+      ...pair("Date", value(nb.date ? formatDate(nb.date, true) : UNKNOWN)),
+      ...pair("Estimate", value(formatCents(nb.estimate_cents))),
+      ...pair("Blockers", blockers === null ? value(UNKNOWN)
+        : blockers.length === 0 ? "None"
+          : h("ul", { class: "chips" }, ...blockers.map((b) => h("li", null, chip("warn", "square", lookup(BLOCKERS, b) || "Other blocker")))))));
+}
+
+function alertsPanel(snap, title = "Alerts") {
+  const alerts = Array.isArray(snap.alerts) ? snap.alerts : [];
+  if (alerts.length === 0) return panel(title, emptyPanel("No alerts"));
+  return panel(title, h("ul", { class: "rows" }, ...alerts.map((a) => {
+    const info = lookup(ALERTS, a && a.code) || ALERTS.other;
+    return h("li", null,
+      h("span", { class: "row-main" }, chip("warn", "triangle", info.label), info.hint ? h("span", { class: "muted" }, ` ${info.hint}`) : null),
+      h("span", { class: "muted row-side" }, timeEl(a.at, formatTimestamp(a.at))));
+  })));
+}
+
+export function renderOverview(snap) {
+  const empty = snap.ledger_events === 0;
+  const pending = snap.proposals ? snap.proposals.pending_count : null;
+  const cashReason = reason(snap, "cash_cents");
+  const potBasis = snap.pot_basis === "filled" ? "Counted as filled orders."
+    : snap.pot_basis === "committed" ? "Counted as committed orders." : "Basis unknown.";
+  return h("div", { class: "page" },
+    pageHeading("Overview"),
+    executionPanel(snap),
+    empty
+      ? panel("Pot", emptyPanel("No round-ups yet", "The ledger has no events. Round-ups appear here once purchases are recorded."))
+      : h("section", { class: "panel figure" },
+        h("h2", null, "Pot"),
+        h("p", { class: "figure-value" }, value(formatCents(snap.pot_cents))),
+        h("p", { class: "muted" }, `Round-ups collected minus everything invested. ${potBasis}`)),
+    h("dl", { class: "tiles" },
+      empty ? null : tile("Round-ups this week", value(formatCents(snap.roundups_week_cents)), "By purchase date, ISO week of the snapshot"),
+      empty ? null : tile("Since last buy", value(formatCents(snap.roundups_since_last_buy_cents))),
+      monthTile(snap),
+      tile("Invested in total", value(formatCents(snap.invested_total_cents)), "Committed orders, all time"),
+      tile("Broker cash", value(formatCents(snap.cash_cents)),
+        isInt(snap.cash_cents) ? `As of ${formatTimestamp(snap.cash_as_of)}` : cashReason),
+      tile("Proposals waiting", value(isInt(pending) ? formatCount(pending) : UNKNOWN),
+        isInt(pending) && pending > 0 ? "This site cannot approve or skip them." : (isInt(pending) ? null : reason(snap, "proposals.pending_count")))),
+    nextBuyPanel(snap),
+    alertsPanel(snap));
+}
+
+// ---------------------------------------------------------------- Holdings
+
+function stackBar(label, items) {
+  const svg = cloneTemplate("tpl-stack");
+  const proto = svg.firstElementChild;
+  let x = 0;
+  const parts = [];
+  items.forEach((it, i) => {
+    if (!isInt(it.bps) || it.bps <= 0) return;
+    const seg = proto.cloneNode(true);
+    seg.setAttribute("class", `seg seg-${i % 5}`);
+    setAttrs(seg, { x, width: it.bps });
+    svg.append(seg);
+    x += it.bps;
+    parts.push(`${it.symbol} ${formatBps(it.bps)}`);
+  });
+  proto.remove();
+  setAttrs(svg, { "aria-label": parts.length ? `${label}: ${parts.join(", ")}` : `${label}: none` });
+  return h("div", { class: "stack-row" }, h("span", { class: "stack-label" }, label), svg);
+}
+
+// "No target" and "No buys yet" only when the data says so; a null with no such statement is Unknown.
+function holdingCells(row, showMarket, targetsStatus) {
+  const target = isInt(row.target_bps) ? formatBps(row.target_bps) : targetsStatus === "none" ? "No target" : UNKNOWN;
+  const share = isInt(row.committed_bps) ? formatBps(row.committed_bps) : row.committed_cents === 0 ? "No buys yet" : UNKNOWN;
+  const drift = isInt(row.committed_bps) && isInt(row.target_bps) ? formatDriftBps(row.committed_bps, row.target_bps) : UNKNOWN;
+  const cells = [
+    ["Committed", formatCents(row.committed_cents)], ["Share", share], ["Target", target], ["Drift", drift],
+  ];
+  if (showMarket) cells.push(["Market value", formatCents(row.market_value_cents)]);
+  return cells;
+}
+
+function marketNote(snap) {
+  const m = snap.valuation ? snap.valuation.populations_match : null;
+  if (m === true) return null;
+  return h("p", { class: "muted" }, m === false
+    ? "Market value is hidden: the positions at the broker do not match Spare Change's own."
+    : `Market value is hidden until the exporter can confirm the positions match. ${reason(snap, "valuation.populations_match") || "Not available yet"}.`);
+}
+
+export function renderHoldings(snap) {
+  const rows = Array.isArray(snap.holdings) ? snap.holdings : [];
+  const status = snap.targets ? snap.targets.status : null;
+  const showMarket = !!(snap.valuation && snap.valuation.populations_match === true);
+  const parts = [pageHeading("Holdings")];
+  if (status === "none") parts.push(panel("Targets", emptyPanel("No targets yet", "Without targets nothing is bought and there is no target to compare with.")));
+  else if (status === "invalid") parts.push(panel("Targets", emptyPanel("Targets are invalid", "Fix targets in your spare-change state. Target columns show No target until they are valid.")));
+  if (rows.length === 0) {
+    parts.push(panel("Committed holdings", emptyPanel("No holdings yet", "Nothing has been bought through Spare Change yet.")));
+  } else {
+    const heads = ["Symbol", "Committed", "Share", "Target", "Drift"].concat(showMarket ? ["Market value"] : []);
+    parts.push(panel("Committed share against target",
+      stackBar("Committed", rows.map((r) => ({ symbol: r.symbol, bps: r.committed_bps }))),
+      stackBar("Target", rows.map((r) => ({ symbol: r.symbol, bps: r.target_bps }))),
+      h("ul", { class: "legend" }, ...rows.map((r, i) => h("li", null, h("span", { class: `swatch seg-${i % 5}`, "aria-hidden": "true" }), r.symbol)))));
+    const table = h("table", { class: "data wide-only" },
+      h("caption", null, "Committed cost per symbol. Cost of recorded orders, not market value."),
+      h("thead", null, h("tr", null, ...heads.map((t) => h("th", { scope: "col", class: t === "Symbol" ? null : "num" }, t)))),
+      h("tbody", null, ...rows.map((r) => h("tr", null,
+        h("th", { scope: "row" }, r.symbol),
+        ...holdingCells(r, showMarket, status).map(([, v]) => h("td", { class: "num" }, value(v)))))),
+      h("tfoot", null, h("tr", null, h("th", { scope: "row" }, "Total"),
+        h("td", { class: "num" }, value(formatCents(snap.invested_total_cents))),
+        h("td", { colspan: heads.length - 2 }, ""))));
+    const cards = h("ul", { class: "cards narrow-only", "aria-label": "Committed holdings" }, ...rows.map((r) => h("li", { class: "panel" },
+      h("h3", null, r.symbol),
+      h("dl", { class: "facts" }, ...holdingCells(r, showMarket, status).flatMap(([k, v]) => pair(k, value(v)))))));
+    parts.push(table, cards, h("p", { class: "muted" }, `Total committed: ${formatCents(snap.invested_total_cents)}`));
+    parts.push(marketNote(snap));
+  }
+  const shadow = snap.shadow;
+  if (shadow && shadow.comparison_enabled === true) {
+    parts.push(panel("Shadow VTI",
+      h("dl", { class: "facts" },
+        ...pair("Same amounts in VTI, invested", value(formatCents(shadow.invested_cents))),
+        ...pair("Value", value(formatCents(shadow.value_cents))))));
+  }
+  return h("div", { class: "page" }, ...parts);
+}
+
+// ---------------------------------------------------------------- Activity
+
+export function renderActivity(snap) {
+  const buys = Array.isArray(snap.recent_buys) ? snap.recent_buys : [];
+  const lr = snap.last_run || {};
+  const ran = lr.at !== null && lr.at !== undefined;
+  const okText = lr.ok === true ? "Finished without error" : lr.ok === false ? "Finished with an error" : UNKNOWN;
+  return h("div", { class: "page" },
+    pageHeading("Activity"),
+    panel("Last run", ran
+      ? h("dl", { class: "facts" },
+        ...pair("When", value(formatTimestamp(lr.at))),
+        ...pair("Day", value(formatDate(lr.day))),
+        ...pair("Status", value(lookup(RUN_STATUSES, lr.status) || UNKNOWN)),
+        ...pair("Result", value(okText)),
+        ...pair("Age", value(isInt(lr.age_days) ? (lr.age_days === 0 ? "Today" : `${formatDays(lr.age_days)} ago`) : UNKNOWN)))
+      : emptyPanel("No run recorded yet", "The invest job has not run.")),
+    panel("Recent buys", buys.length === 0
+      ? emptyPanel("No buys yet")
+      : h("table", { class: "data" },
+        h("caption", { class: "sr-only" }, "Most recent committed buys, newest first"),
+        h("thead", null, h("tr", null, h("th", { scope: "col" }, "Date"), h("th", { scope: "col" }, "Symbol"),
+          h("th", { scope: "col", class: "num" }, "Amount"), h("th", { scope: "col" }, "Status"))),
+        h("tbody", null, ...buys.map((b) => h("tr", null,
+          h("td", null, formatDate(b.date)),
+          h("th", { scope: "row" }, b.symbol),
+          h("td", { class: b.voided === true ? "num voided" : "num" }, value(formatCents(b.cents))),
+          h("td", null, b.voided === true ? chip("danger", "square", "Voided")
+            : lookup(FILL_STATES, b.fill_state) ? chip("info", "circle", lookup(FILL_STATES, b.fill_state))
+              : h("span", { class: "muted" }, "Committed"))))))),
+    alertsPanel(snap, "Alerts"));
+}
+
+// ---------------------------------------------------------------- Health
+
+export function renderHealth(snap, env, nowMs) {
+  const p = snap.producer || {};
+  const c = snap.config || {};
+  const yesNo = (v) => (v === true ? "Yes" : v === false ? "No" : UNKNOWN);
+  const reasons = snap.reasons && typeof snap.reasons === "object" ? Object.entries(snap.reasons) : [];
+  const fresh = snap.freshness || {};
+  const err = env && env.error ? errorInfo(env.error) : null;
+  const commit = typeof snap.state_commit === "string" ? snap.state_commit : null;
+  return h("div", { class: "page" },
+    pageHeading("Health"),
+    panel("Versions",
+      h("dl", { class: "facts" },
+        ...pair("Snapshot schema", `${snap.schema_version}.${isInt(snap.schema_minor) ? snap.schema_minor : "?"}`),
+        ...pair("Producer", [p.name || UNKNOWN, p.version ? ` ${p.version}` : ""].join("")),
+        ...pair("Producer commit", value(typeof p.commit === "string" ? p.commit : UNKNOWN)),
+        ...pair("This site supports", `schema ${SUPPORTED_MAJORS.join(", ")}`))),
+    panel("State",
+      h("dl", { class: "facts" },
+        ...pair("State source", lookup(STATE_SOURCES, snap.state_source) || UNKNOWN),
+        ...pair("State commit", commit ? h("code", { class: "wrap" }, commit) : value(UNKNOWN)),
+        ...pair("Snapshot generated", value(formatTimestamp(snap.generated_at))),
+        ...pair("Fetched by this site", value(env && env.fetched_at ? formatTimestamp(env.fetched_at) : UNKNOWN)),
+        ...pair("Freshness", fresh.stale === true ? (lookup(STALE_REASONS, fresh.stale_reason) || "Stale") : fresh.stale === false ? "Fresh" : UNKNOWN),
+        ...pair("Account link", value("Not reported yet")))),
+    panel("Config as exported",
+      h("dl", { class: "facts" },
+        ...pair("Config valid", yesNo(c.valid)),
+        ...pair("Paused", yesNo(c.paused)),
+        ...pair("Enabled", yesNo(c.enabled)),
+        ...pair("Dry run", yesNo(c.dry_run)),
+        ...pair("Multiplier", isInt(c.multiplier) ? `${c.multiplier}x` : UNKNOWN),
+        ...pair("Buy day", weekdayName(c.buy_weekday)),
+        ...pair("Monthly cap", value(formatCents(c.monthly_cap_cents))),
+        ...pair("Broker", c.broker || UNKNOWN))),
+    panel("Last bridge error",
+      err
+        ? h("div", null, h("p", null, h("strong", null, err.title), `. Code: ${err.key}`), h("p", null, h("strong", null, "Fix: "), err.hint))
+        : h("p", null, "None. The last refresh worked.")),
+    panel("Unavailable fields, and why", reasons.length === 0 ? emptyPanel("No null fields") : h("table", { class: "data" },
+      h("caption", { class: "sr-only" }, "Unavailable fields and the reason given"),
+      h("thead", null, h("tr", null, h("th", { scope: "col" }, "Field"), h("th", { scope: "col" }, "Reason"))),
+      h("tbody", null, ...reasons.map(([k, v]) => h("tr", null, h("th", { scope: "row" }, h("code", null, k)), h("td", null, lookup(NULL_REASONS, v) || "Other")))))));
+}
+
+export const SCREENS = {
+  "/": { title: "Overview", render: (snap) => renderOverview(snap) },
+  "/holdings": { title: "Holdings", render: (snap) => renderHoldings(snap) },
+  "/activity": { title: "Activity", render: (snap) => renderActivity(snap) },
+  "/health": { title: "Health", render: (snap, env, nowMs) => renderHealth(snap, env, nowMs) },
+};
+
+export function routeFromHash(hash) {
+  const raw = typeof hash === "string" ? hash.replace(/^#/, "") : "";
+  const path = raw === "" ? "/" : raw;
+  return Object.prototype.hasOwnProperty.call(SCREENS, path) ? path : null;
+}

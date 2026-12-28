@@ -4,6 +4,8 @@
 
 The first release: everything in `docs/PLAN.md` phases 1 to 10. Defaults are dry run and Alpaca paper.
 
+- Dashboard (`dashboard/`): a local, read-only web dashboard over the snapshot exporter, with sample
+  data and its own tests. It never holds keys and never places orders.
 - Money engine: round-ups in integer cents, 1x/2x/3x multiplier, weekly buy of the whole pot,
   monthly cap, split toward the targets with new money only, append-only ledger, idempotent orders.
 - Guardrails in plain code: allowlist of 15 ETFs, opt-in S&P 500 stocks (`allowlist/sp500.csv`),

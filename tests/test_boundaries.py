@@ -46,6 +46,15 @@ class Boundaries(unittest.TestCase):
         source = (CORE / "invest.py").read_text(encoding="utf-8")
         self.assertNotIn("float(", source)
 
+    def test_dashboard_and_spare_never_import_each_other(self):
+        """The dashboard talks to `spare` only by running `python -m spare snapshot` as a subprocess."""
+        for path in sorted((ROOT / "spare").rglob("*.py")):
+            for _, module in imports(path):
+                self.assertFalse(module.split(".")[0] == "spare_site", f"{path.name} imports the dashboard")
+        for path in sorted((ROOT / "dashboard" / "spare_site").glob("*.py")):
+            for _, module in imports(path):
+                self.assertNotEqual(module.split(".")[0], "spare", f"{path.name} imports spare")
+
 
 if __name__ == "__main__":
     unittest.main()

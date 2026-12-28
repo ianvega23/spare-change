@@ -1,0 +1,12 @@
+{
+  "snapshot_schema_major": 1,
+  "snapshot_schema_minor": 0,
+  "tested_spare_change_commit": null,
+  "goldens": {
+    "files": ["healthy", "empty", "stale", "paused", "dry_run", "relink", "incompatible"],
+    "copied_from": "spare-change branch export/snapshot-schema (not merged, not tagged)",
+    "copied_from_commit": "e9609aac11ddbc31bb01746d7ea2cad1868fd9e7",
+    "spec": "docs/snapshot-v1.md in that commit"
+  },
+  "note": "tested_spare_change_commit stays null until spare-change tags snapshot-v1. The seven goldens are copied unchanged from the commit above; healthy.minimal.json is a hand-made stub used only by the bridge tests."
+}
