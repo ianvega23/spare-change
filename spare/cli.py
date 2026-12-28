@@ -128,6 +128,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--dollars", type=int, default=5)
     sub.add_parser("eval", help="allocator evals: offline by default, --live for the real model")
     sub.add_parser("setup", help="guided first-time setup: config, GitHub environments and secrets")
+    sub.add_parser("snapshot", help="export a read-only JSON snapshot of the state for the website")
+    p = sub.add_parser("fixtures", help="write a synthetic state directory (demo and test data)")
+    p.add_argument("--out", required=True, help="directory to create (must be empty or new)")
+    p.add_argument("--scenario", required=True, help="healthy, empty, stale, paused, dry_run or relink")
     for name in LATER:
         sub.add_parser(name, help=f"coming in phase {LATER[name]}")
     raw = sys.argv[1:] if argv is None else argv
@@ -137,8 +141,20 @@ def main(argv: list[str] | None = None) -> int:
     if raw[:1] == ["setup"]:  # its own flags, parsed by spare.setup
         from . import setup
         return setup.main(raw[1:])
+    if raw[:1] == ["snapshot"]:  # its own flags and JSON-only errors, parsed by spare.export.build
+        from .export import build
+        return build.main(raw[1:])
     args = parser.parse_args(argv)
 
+    if args.command == "fixtures":
+        from .export import fixtures
+        try:
+            path = fixtures.write(args.out, args.scenario)
+        except fixtures.FixtureError as e:
+            print(f"fixtures: {e}", file=sys.stderr)
+            return 2
+        print(f"Wrote the {args.scenario} scenario to {path}")
+        return 0
     if args.command == "demo":
         try:
             demo(args.weeks, args.multiplier, args.buy_day, args.seed, args.ledger)
