@@ -82,6 +82,30 @@ deferred. `guard.classify` treats a first allocation as "big", so it would norma
   `fetch` is allowed for exactly three routes.
 - Sample-data mode (`--fixture`) answers with the real `spare targets check` against a fixture state folder.
 
+## Built (phase 3, `spare targets set`)
+
+- `spare/targets_set.py`, routed from `cli.py` as `targets set`. Nothing in the site or in `targets check`
+  imports it (a test checks).
+- Flags: `--repo` (default `.`), `--expected-remote owner/repo` (or `SPARE_EXPECTED_REMOTE`), `--branch`
+  (default `state`). The configured `remote.origin.url` must be exactly github.com/<expected>, with no token
+  in it.
+- Each attempt clones the branch fresh into a temporary folder and runs every refusal and guard check on
+  that clone, so what is checked is exactly what the commit is based on. A rejected push starts a new
+  attempt (at most 3); SAVE is asked once. The commit touches only `targets.json` and `decisions.jsonl`.
+- An unreadable proposal counts as pending. Any `targets.json`, even empty or invalid, counts as existing.
+- It needs a terminal on both stdin and stdout; otherwise it exits 2 without touching anything.
+- Like the exporter, it refuses links: the clone runs with `core.symlinks=false`, and `targets.json`,
+  `targets.json.tmp`, `decisions.jsonl`, `config.toml` and `proposals/` must be plain files (a plain folder
+  for `proposals/`) in `git ls-tree` and on disk, or it stops with `state_unavailable`. A job that can push
+  to `state` can therefore never make this command write outside its temporary clone.
+- `--branch` can never be `main`, `master` or `HEAD`. git runs with `LC_ALL=C` (the rejected-push check
+  reads git's English message) and a timeout that kills git's children too. A push that times out says it
+  may have landed.
+- The remote check reads `remote.origin.url` as configured. Clone and push then go through the owner's own
+  global `insteadOf` rules, if any; repo-local config cannot reach the clone. (The decision text above says
+  "through the existing reader"; the reader's fetch is not used here, because the commit must be based on
+  the exact tree that was checked.)
+
 ## Rejected
 
 A JavaScript copy of guard (it would drift); reimplementing guard in `spare_site` (money maths in the
