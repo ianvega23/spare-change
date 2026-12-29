@@ -24,6 +24,7 @@ ASSETS = {  # the only files served, read once: the design from dashboard/web, p
     "icons/overview.svg": (WEB, "image/svg+xml"), "icons/holdings.svg": (WEB, "image/svg+xml"),
     "icons/ledger.svg": (WEB, "image/svg+xml"), "icons/setup.svg": (WEB, "image/svg+xml"),
     "icons/refresh.svg": (WEB, "image/svg+xml"), "bank.js": (OWN, "text/javascript; charset=utf-8"),
+    **{name: (WEB, "text/javascript; charset=utf-8") for name in ("app.js", "copy.js", "dom.js", "format.js", "render.js")},
 }
 _CACHE = {name: (folder / name).read_bytes() for name, (folder, _) in ASSETS.items() if (folder / name).is_file()}
 
@@ -99,11 +100,22 @@ def signout(request):
     return redirect("signin")
 
 
+_INDEX = (WEB / "index.html").read_text(encoding="utf-8").replace(
+    '<meta charset="utf-8">', '<meta charset="utf-8">\n  <meta name="spare-hosted" content="1">', 1)
+
+
 @login_required
 @require_GET
 def home(request):
-    events = AuditEvent.objects.all()[:10]
-    return render(request, "web/home.html", {"events": events})
+    """The dashboard (dashboard/web) in hosted mode. Its data comes from /api/snapshot below."""
+    return HttpResponse(_INDEX, content_type="text/html; charset=utf-8")
+
+
+@login_required
+@require_GET
+def activity(request):
+    events = AuditEvent.objects.all()[:50]
+    return render(request, "web/home.html", {"events": events, "section": "setup"})
 
 
 # ---------------------------------------------------------------- Alpaca Connect (phase 3)
@@ -124,7 +136,7 @@ def account(request):
         info["cash"] = _dollars(info["cash_cents"])
         info["position_rows"] = [(sym, _dollars(c)) for sym, c in info.get("positions", [])]
     message = request.session.pop("flash", None)
-    return render(request, "web/account.html", {"info": info, "configured": alpaca.configured(),
+    return render(request, "web/account.html", {"info": info, "configured": alpaca.configured(), "section": "setup",
                                                 "env": settings.ALPACA_ENV, "message": message})
 
 
@@ -190,7 +202,7 @@ def _json_body(request):
 def bank_page(request):
     conn = plaid.stored()
     last = AuditEvent.objects.filter(kind__in=("bank_sync", "bank_sync_failed", "bank_relink_needed")).first()
-    response = render(request, "web/bank.html", {
+    response = render(request, "web/bank.html", {"section": "setup",
         "configured": plaid.configured(), "conn": conn, "env": settings.PLAID_ENV, "last": last,
         "csrf": get_token(request), "message": request.session.pop("flash", None)})
     if plaid.configured():
@@ -270,7 +282,7 @@ RUN_MESSAGES = {
 @login_required
 @require_GET
 def buy_page(request):
-    return render(request, "web/buy.html", {
+    return render(request, "web/buy.html", {"section": "setup",
         "live": buy.is_live(), "paused": buy.paused(), "blockers": buy.live_blockers(),
         "events": AuditEvent.objects.filter(kind__in=BUY_KINDS)[:15], "message": request.session.pop("flash", None),
         "need": settings.MIN_DRY_RUNS_BEFORE_LIVE, "seen": buy.dry_runs_with_plan()})
@@ -302,4 +314,108 @@ def buy_live(request):
         buy.set_dry_run()
         request.session["flash"] = "Back to dry run. No real orders will be placed."
     return redirect("buy")
+
+
+# ---------------------------------------------------------------- Dashboard API and Targets (phase 6)
+
+from django.views.decorators.csrf import csrf_exempt  # noqa: E402
+
+from . import dashboard  # noqa: E402
+
+API_MARKERS = {"/api/refresh": "refresh", "/api/targets/check": "targets-check"}
+
+
+def _same_origin(request) -> bool:
+    """The dashboard's POSTs carry the same checks as the local dashboard (ADR 0002/0008): our exact Origin, a
+    fixed X-Spare-Site marker and a JSON body. The session cookie is SameSite=Lax, so a cross-site POST has no
+    session either; Cloudflare Access stands in front of all of it."""
+    origin = request.headers.get("Origin", "")
+    expected = f"{'https' if request.is_secure() else 'http'}://{request.get_host()}"
+    marker = request.headers.get("X-Spare-Site", "")
+    return (origin == expected and marker == API_MARKERS.get(request.path)
+            and (request.content_type or "") == "application/json")
+
+
+@login_required
+@require_GET
+def api_snapshot(request):
+    return JsonResponse(dashboard.snapshot_envelope())
+
+
+@csrf_exempt
+@login_required
+@require_POST
+def api_refresh(request):
+    if not _same_origin(request):
+        return HttpResponse("forbidden", status=403, content_type="text/plain")
+    return JsonResponse(dashboard.snapshot_envelope())
+
+
+@csrf_exempt
+@login_required
+@require_POST
+def api_targets_check(request):
+    if not _same_origin(request) or len(request.body) > 2048:
+        return HttpResponse("forbidden", status=403, content_type="text/plain")
+    body = _json_body(request)
+    if body is None:
+        return JsonResponse({"answer": None, "error": {"code": "bad_input", "message": "The targets were not in the expected shape."}})
+    return JsonResponse(dashboard.check_body(body))
+
+
+TARGET_ERRORS = {
+    "over_etf_cap": "{sym} is over the limit for one fund.", "too_few_holdings": "Choose more funds.",
+    "not_allowed": "{sym} is not on the allowed list.", "not_whole_percent": "{sym} must be a whole percent.",
+    "sum_not_100": "The percentages must add up to exactly 100.", "stocks_disabled": "{sym}: stocks are turned off.",
+    "over_stock_cap": "{sym} is over the limit for one stock.", "stocks_total_over_cap": "Stocks together are over their limit.",
+    "weight_not_positive": "{sym} must be above 0.", "other": "A guardrail refused these targets.",
+}
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def targets_page(request):
+    from .dashboard import FUND_NAMES
+    funds = dashboard.allowed_funds()
+    current = dashboard.current_targets()
+    values = {sym: request.POST.get(f"pct-{sym}", "") if request.method == "POST" else (str(current[sym]) if sym in current else "")
+              for sym in funds}
+    errors, message = [], None
+    from spare.core.config import ConfigError
+    from .locks import Busy
+    if request.method == "POST":
+        weights, problem = dashboard.parse_percents(request.POST)
+        if problem:
+            errors = [problem]
+        else:
+            try:
+                found = dashboard.guard_errors(weights)  # before the code: a refused split never uses up a code
+                if not found:
+                    with transaction.atomic():
+                        problem = buy.check_code(request.user, request.POST.get("code", "")[:12], refused_kind="targets_refused")
+                    if problem:
+                        errors = [problem]
+                    else:
+                        found = dashboard.save_targets(weights)
+                if found:
+                    errors = [TARGET_ERRORS.get(e["code"], TARGET_ERRORS["other"]).format(sym=e["symbol"] or "One fund") for e in found]
+                elif not errors:
+                    request.session["flash"] = "Targets saved. The next buy follows them."
+                    return redirect("targets")
+            except ConfigError:
+                errors = ["The settings file (config.toml) is not valid, so targets cannot be checked."]
+            except Busy:
+                errors = ["A sync or buy is running. Try again in a minute; nothing was saved."]
+    try:
+        limits = dashboard._limits()
+        min_holdings, cap = limits.min_holdings, int(round(limits.max_etf_weight * 100))
+    except ConfigError:
+        errors = errors or ["The settings file (config.toml) is not valid, so targets cannot be checked."]
+        min_holdings, cap = "?", "?"
+    total = sum(int(v) for v in values.values() if v.strip().isdigit())
+    return render(request, "web/targets.html", {
+        "rows": [(sym, FUND_NAMES.get(sym, "Allowed fund"), values[sym]) for sym in funds], "errors": errors,
+        "message": message or request.session.pop("flash", None), "total": total, "has_targets": bool(current),
+        "min": min_holdings, "cap": cap, "section": "setup"},
+        status=400 if errors else 200)
 

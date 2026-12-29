@@ -248,8 +248,10 @@ class Buy(TestCase):
         from django.utils import timezone as tz
         from web.models import TradingSwitch
         self.two_dry_run_days()
+        AuditEvent.objects.create(kind="live_on")
+        tokens.put("alpaca", json.dumps({"token": "tok-abc", "env": "live"}))  # a newer connection
         TradingSwitch.objects.update_or_create(pk=1, defaults={"live": True, "changed_at": tz.now() - timedelta(days=30)})
-        self.assertFalse(buy.is_live())
+        self.assertFalse(buy.is_live())  # the approval predates the current connection
 
     def test_wrong_live_codes_lock_out_like_sign_in(self):
         self.two_dry_run_days()

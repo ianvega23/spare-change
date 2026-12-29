@@ -168,7 +168,7 @@ class Signin(TestCase):
     def test_password_and_code_sign_in(self):
         r = self.post()
         self.assertEqual((r.status_code, r["Location"]), (302, "/"))
-        self.assertContains(self.c.get("/"), "Signed in as owner")
+        self.assertContains(self.c.get("/"), '<meta name="spare-hosted" content="1">')
 
     def test_wrong_password_wrong_code_and_replay(self):
         self.assertEqual(self.post(password="nope").status_code, 400)
@@ -208,7 +208,7 @@ class Headers(TestCase):
         c = Client()
         self.assertEqual(c.get("/fonts/InterVariable.woff2")["Content-Type"], "font/woff2")
         self.assertEqual(c.get("/icons/logo.svg")["Content-Type"], "image/svg+xml")
-        for path in ("/render.js", "/icons/../tokens.css", "/fonts/x.woff2", "/index.html", "/manage.py"):
+        for path in ("/server.js", "/icons/../tokens.css", "/fonts/x.woff2", "/index.html", "/manage.py", "/settings.py"):
             self.assertEqual(c.get(path).status_code, 404, path)
 
 

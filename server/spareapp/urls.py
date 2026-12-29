@@ -20,5 +20,10 @@ urlpatterns = [
     path("buy/run", views.buy_run, name="buy_run"),
     path("buy/pause", views.buy_pause, name="buy_pause"),
     path("buy/live", views.buy_live, name="buy_live"),
-    re_path(r"^(?P<name>(?:tokens|styles)\.css|fonts/[A-Za-z0-9.-]{1,40}|icons/[a-z]{1,20}\.svg|bank\.js)$", views.asset, name="asset"),
+    path("activity/", views.activity, name="activity"),
+    path("targets/", views.targets_page, name="targets"),
+    path("api/snapshot", views.api_snapshot, name="api_snapshot"),
+    path("api/refresh", views.api_refresh, name="api_refresh"),
+    path("api/targets/check", views.api_targets_check, name="api_targets_check"),
+    re_path(r"^(?P<name>(?:tokens|styles)\.css|fonts/[A-Za-z0-9.-]{1,40}|icons/[a-z]{1,20}\.svg|(?:bank|app|copy|dom|format|render)\.js)$", views.asset, name="asset"),
 ]

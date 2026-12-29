@@ -12,6 +12,8 @@ const $ = (id) => document.getElementById(id);
 const state = { env: null, refreshing: false, noticeSig: null };
 // The Targets form's typed values and last answer live here, so a repaint (refresh, timer) never loses them.
 const targets = { draft: {}, result: null, busy: false, check: checkTargets };
+// Served by the hosted app (docs/adr/0012) when index.html carries <meta name="spare-hosted" content="1">.
+const hosted = typeof document.querySelector === "function" && !!document.querySelector('meta[name="spare-hosted"]');
 const UPDATED_CLEAR_MS = 10000;
 let updatedTimer = null;
 
@@ -87,7 +89,7 @@ function setStatus(text) {
 // If a rebuild happens while focus is inside, focus moves to the first new notice, or the status line.
 function paintNotices(env, now, force) {
   const box = $("notices");
-  const nodes = env ? renderNotices(env, now, { onRetry: () => refresh() }) : [];
+  const nodes = env ? renderNotices(env, now, { onRetry: () => refresh(), hosted }) : [];
   const sig = nodes.map((n) => n.textContent).join("\n");
   if (!force && sig === state.noticeSig) return;
   const hadFocus = box.contains(document.activeElement);
@@ -125,7 +127,7 @@ function paintMain() {
     if (a.getAttribute("data-route") === route) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   });
-  const ctx = { onRetry: () => refresh(), targets };
+  const ctx = { onRetry: () => refresh(), targets, hosted };
   let node;
   let title = "Spare Change";
   main.removeAttribute("aria-busy");

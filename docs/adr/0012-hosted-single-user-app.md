@@ -153,6 +153,14 @@ wording, Unknown never shown as zero, the ADR 0011 look.
   plan on at least two different days since Alpaca was connected, and a switch approved (fresh TOTP, same lockout as
   sign-in) after the current Alpaca and bank connections were made. Any connect, disconnect or unlink turns the
   switch off. The live decision is read once, inside the state lock.
+- **Phase 6: the dashboard in the app.** `/` serves `dashboard/web` with `<meta name="spare-hosted">`; in hosted
+  mode Setup links to the app's pages, and links may go only to a fixed list of them (`dom.js`). `/api/snapshot`
+  builds the snapshot from the state folder, with `dry_run` and `alpaca_env` taken from the live switch and the
+  Alpaca connection, in memory. `/api/refresh` and `/api/targets/check` require the exact Origin, the
+  `X-Spare-Site` marker and a JSON body, like the local dashboard. Targets are saved by the `/targets/` page with
+  a fresh authenticator code (same lockout as sign-in), checked by `targets_cli.check`, under the state lock.
+  Whether real orders are on is decided by audit-event order (the approval must come after the newest Alpaca or
+  bank connection), not by clock readings, which can tie.
 - **Open owner decision:** the CLI's go-live gate (`go_live.json`, the two-week paper run of phase 9) is not used
   by the hosted app; its dry runs on the live account take that role. The owner can choose to connect a paper
   account first and run it for two weeks before connecting the live one.

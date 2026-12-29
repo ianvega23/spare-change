@@ -51,17 +51,19 @@ def switch() -> TradingSwitch:
     return row
 
 
-def _last_connect():
-    return AuditEvent.objects.filter(kind__in=("alpaca_connected", "plaid_connected")).order_by("-at").first()
+def _last_id(*kinds: str) -> int:
+    """The newest audit event id of these kinds (ids only grow, unlike clock readings, which can tie)."""
+    row = AuditEvent.objects.filter(kind__in=kinds).order_by("-id").values_list("id", flat=True).first()
+    return row or 0
 
 
 def live_for(conn: dict | None) -> bool:
-    """Real orders only when: the switch is on, it was approved after the current connections were made, the
-    Alpaca connection is a live account, and the bank is a production (real) Plaid link."""
+    """Real orders only when: the switch is on, its approval (live_on) came after the current Alpaca and bank
+    connections were made, the Alpaca connection is a live account, and the bank is a production Plaid link."""
     row = switch()
-    last = _last_connect()
+    approved = _last_id("live_on")
     return bool(row.live and conn and conn.get("env") == "live" and settings.PLAID_ENV == "production"
-                and plaid.stored() is not None and row.changed_at and (last is None or row.changed_at > last.at))
+                and plaid.stored() is not None and approved > _last_id("alpaca_connected", "plaid_connected"))
 
 
 def is_live() -> bool:
@@ -69,12 +71,11 @@ def is_live() -> bool:
 
 
 def dry_runs_with_plan() -> int:
-    """Distinct days with a dry run that produced an order plan, since Alpaca or the bank last connected."""
-    connected = AuditEvent.objects.filter(kind="alpaca_connected").order_by("-at").first()
-    if connected is None:
+    """Distinct days with a dry run that produced an order plan, after Alpaca was last connected (by event order)."""
+    connected = _last_id("alpaca_connected")
+    if not connected:
         return 0
-    days = {e.at.date() for e in AuditEvent.objects.filter(kind="buy_dry_run", at__gte=connected.at)}
-    return len(days)
+    return len({e.at.date() for e in AuditEvent.objects.filter(kind="buy_dry_run", id__gt=connected)})
 
 
 def state() -> State:
@@ -118,32 +119,41 @@ def live_blockers() -> list[str]:
     return out
 
 
+def check_code(user, code: str, *, refused_kind: str) -> str | None:
+    """A fresh authenticator code for a money-affecting action. Shares sign-in's lockout and replay guard.
+    Call inside transaction.atomic(). Returns None when the code is good, else a sentence."""
+    guard_row, _ = SigninGuard.objects.select_for_update().get_or_create(pk=1)
+    now = djtz.now()
+    if guard_row.locked_until and guard_row.locked_until > now:
+        return "Too many wrong codes. Wait 15 minutes, then try again."
+    sec = OwnerSecurity.objects.select_for_update().filter(user=user).first()
+    if sec is None:
+        return "No authenticator is set up for this account."
+    step = totp.verify(crypto.decrypt("totp", sec.totp_secret), code, last_step=sec.last_totp_step)
+    if step is None:
+        guard_row.failures += 1
+        if guard_row.failures >= settings.SIGNIN_MAX_FAILURES:
+            guard_row.locked_until = now + timedelta(seconds=settings.SIGNIN_LOCKOUT_SECONDS)
+            guard_row.failures = 0
+        guard_row.save()
+        AuditEvent.objects.create(kind=refused_kind)
+        return "That code did not work."
+    guard_row.failures, guard_row.locked_until = 0, None
+    guard_row.save()
+    sec.last_totp_step = step
+    sec.save(update_fields=["last_totp_step"])
+    return None
+
+
 def set_live(user, code: str) -> str | None:
     """Turn on real orders. Returns None on success, or a sentence saying why not."""
     blockers = live_blockers()
     if blockers:
         return " ".join(blockers)
     with transaction.atomic():
-        guard_row, _ = SigninGuard.objects.select_for_update().get_or_create(pk=1)  # shared with sign-in
-        now = djtz.now()
-        if guard_row.locked_until and guard_row.locked_until > now:
-            return "Too many wrong codes. Wait 15 minutes, then try again."
-        sec = OwnerSecurity.objects.select_for_update().filter(user=user).first()
-        if sec is None:
-            return "No authenticator is set up for this account."
-        step = totp.verify(crypto.decrypt("totp", sec.totp_secret), code, last_step=sec.last_totp_step)
-        if step is None:
-            guard_row.failures += 1
-            if guard_row.failures >= settings.SIGNIN_MAX_FAILURES:
-                guard_row.locked_until = now + timedelta(seconds=settings.SIGNIN_LOCKOUT_SECONDS)
-                guard_row.failures = 0
-            guard_row.save()
-            AuditEvent.objects.create(kind="live_switch_refused")
-            return "That code did not work."
-        guard_row.failures, guard_row.locked_until = 0, None
-        guard_row.save()
-        sec.last_totp_step = step
-        sec.save(update_fields=["last_totp_step"])
+        problem = check_code(user, code, refused_kind="live_switch_refused")
+        if problem:
+            return problem
         row = switch()
         row.live, row.changed_at = True, djtz.now()
         row.save()

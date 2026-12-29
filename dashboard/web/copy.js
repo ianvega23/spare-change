@@ -63,6 +63,21 @@ export const STALE_NEXT = {
   paused: "to resume, change it in your spare-change settings. This site cannot.",
 };
 
+// The hosted app (docs/adr/0012) runs the jobs itself, so the next step points at its own pages.
+export const STALE_NEXT_HOSTED = {
+  never_run: "the buy job runs every weekday. To run it now, use Run now on the Buy page under Setup.",
+  run_old: "check the Buy page under Setup for the last run, then press Refresh.",
+  run_failed: "see the Buy page under Setup for what happened, then press Refresh.",
+  paused: "resume it on the Buy page under Setup.",
+};
+export const HOSTED_SETUP = [
+  { href: "/account/", title: "Alpaca", text: "Connect your brokerage account and see its cash and positions." },
+  { href: "/bank/", title: "Bank", text: "Link your bank with Plaid and sync your purchases." },
+  { href: "/targets/", title: "Targets", text: "Choose how each buy is split. Saving needs your authenticator code." },
+  { href: "/buy/", title: "Weekly buy", text: "Dry run or real orders, Run now, and Pause." },
+  { href: "/activity/", title: "Activity", text: "Every sign-in, connection, sync, buy and switch." },
+];
+
 // "Order in progress" (the snapshot's execution_state). null is never idle: the site cannot tell.
 export const EXECUTION_STATES = {
   idle: "Idle",

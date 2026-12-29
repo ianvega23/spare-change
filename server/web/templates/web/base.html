@@ -9,7 +9,24 @@
   <link rel="stylesheet" href="/tokens.css">
   <link rel="stylesheet" href="/styles.css">
 </head>
-<body class="app-plain">
+<body{% if not request.user.is_authenticated %} class="app-plain"{% endif %}>
+  <a class="skip" href="#main">Skip to content</a>
+  {% if request.user.is_authenticated %}
+  <header class="side">
+    <div class="side-head">
+      <p class="brand"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">Spare Change</span></p>
+    </div>
+    <nav aria-label="Screens">
+      <a href="/#/" data-route="/">Overview</a>
+      <a href="/#/holdings" data-route="/holdings">Holdings</a>
+      <a href="/#/ledger" data-route="/ledger">Ledger</a>
+      <a href="/#/setup" data-route="/setup"{% if section == "setup" %} aria-current="page"{% endif %}>Setup</a>
+    </nav>
+    <div class="side-foot">
+      <form method="post" action="/signout/">{% csrf_token %}<button class="btn btn-small" type="submit">Sign out</button></form>
+    </div>
+  </header>
+  {% endif %}
   <main id="main" tabindex="-1">{% block main %}{% endblock %}</main>
 </body>
 </html>

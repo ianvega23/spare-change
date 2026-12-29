@@ -1,17 +1,12 @@
 {% extends "web/base.html" %}
-{% block title %}Home{% endblock %}
+{% block title %}Activity{% endblock %}
 {% block main %}
 <div class="page">
-  <div class="page-head">
-    <h1 id="page-title">Spare Change</h1>
-    <p class="page-sub">Signed in as {{ request.user.username }}. <a href="/account/">Alpaca account</a> · <a href="/bank/">Bank</a> · <a href="/buy/">Weekly buy</a>.</p>
-  </div>
+  <div class="page-head"><h1 id="page-title">Activity</h1><p class="page-sub">Sign-ins, connections, syncs, buys and switches. Newest first.</p></div>
   <section class="sheet">
-    <h2>Recent activity</h2>
     <ul class="rows">
-      {% for e in events %}<li><span>{{ e.kind }}</span><span class="muted row-side">{{ e.at|date:"j M Y, H:i" }} UTC</span></li>{% empty %}<li>Nothing yet</li>{% endfor %}
+      {% for e in events %}<li><span class="row-main"><span>{{ e.kind }}</span>{% if e.detail %}<span class="note">{{ e.detail }}</span>{% endif %}</span><span class="muted row-side">{{ e.at|date:"j M Y, H:i" }} UTC</span></li>{% empty %}<li>Nothing yet</li>{% endfor %}
     </ul>
   </section>
-  <form method="post" action="/signout/">{% csrf_token %}<button class="btn btn-small" type="submit">Sign out</button></form>
 </div>
 {% endblock %}

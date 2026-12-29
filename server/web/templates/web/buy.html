@@ -39,6 +39,6 @@
     <h2>Recent runs</h2>
     <ul class="rows">{% for e in events %}<li><span class="row-main"><span>{{ e.kind }}</span>{% if e.detail %}<span class="note">{{ e.detail }}</span>{% endif %}</span><span class="muted row-side">{{ e.at|date:"j M Y, H:i" }} UTC</span></li>{% empty %}<li>Nothing yet</li>{% endfor %}</ul>
   </section>
-  <p><a href="/">Home</a></p>
+  <p><a href="/#/setup">Back to Setup</a></p>
 </div>
 {% endblock %}
