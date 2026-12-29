@@ -42,6 +42,16 @@ def _str(data: dict, key: str, default: str | None) -> str | None:
     return value
 
 
+_EXPECTED_REMOTE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,99}/[A-Za-z0-9_][A-Za-z0-9._-]{0,99}")
+
+
+def check_expected_remote(value: str | None) -> str | None:
+    """owner/repo, the same shape the exporter accepts. Not secret, but never sent to the browser."""
+    if value is not None and not _EXPECTED_REMOTE.fullmatch(value):
+        raise ConfigError("expected_remote must look like owner/repo")
+    return value
+
+
 def check_state_ref(ref: str) -> str:
     if not STATE_REF_RE.match(ref) or ref.startswith("-") or ".." in ref:
         raise ConfigError("state_ref must be 1-100 characters of A-Z a-z 0-9 . _ / -, no leading '-', no '..'")
@@ -75,7 +85,7 @@ def load(path: Path | None = None, env: dict | None = None) -> Config:
         spare_path=spare_path.resolve(),
         python=_str(data, "python", sys.executable),
         state_ref=check_state_ref(_str(data, "state_ref", "origin/state")),
-        expected_remote=_str(data, "expected_remote", None),
+        expected_remote=check_expected_remote(_str(data, "expected_remote", None)),
         port=port,
         spare_path_from_env=from_env,
     )

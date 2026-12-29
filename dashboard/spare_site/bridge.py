@@ -34,7 +34,7 @@ MAX_SAFE_INT = 2**53
 
 # exporter exit code -> (our code, fixed message)
 EXIT_MESSAGES = {
-    2: ("usage", "The exporter was called wrongly. Run doctor and check the versions."),
+    2: ("usage", "The exporter was called wrongly. Check expected_remote in site.toml, run doctor and check the versions."),
     3: ("state_unreadable", "The state could not be read. Check the state branch and your git setup."),
     4: ("remote_mismatch", "The repository's origin is not the expected one. Check expected_remote."),
     5: ("export_invalid", "The exporter's own check of its output failed. Update spare-change."),
@@ -164,8 +164,11 @@ def prepare(cfg: Config) -> Runtime:
 
 
 def build_argv(rt: Runtime, today: str) -> list[str]:
-    return [rt.python, "-m", "spare", "snapshot", f"--repo={rt.spare_path}",
+    argv = [rt.python, "-m", "spare", "snapshot", f"--repo={rt.spare_path}",
             "--state-ref", rt.cfg.state_ref, "--as-of", today, "--fetch"]
+    if rt.cfg.expected_remote:  # the exporter refuses a git read without it (the environment is scrubbed)
+        argv.append(f"--expected-remote={rt.cfg.expected_remote}")
+    return argv
 
 
 # ---------------------------------------------------------------- running the exporter

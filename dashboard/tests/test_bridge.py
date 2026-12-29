@@ -108,6 +108,13 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual(argv[1:], ["-m", "spare", "snapshot", f"--repo={rt.spare_path}",
                                     "--state-ref", "origin/state", "--as-of", "2026-12-24", "--fetch"])
 
+    def test_expected_remote_is_passed_as_one_token(self):
+        cfg = helpers.fake_repo(self)
+        cfg = type(cfg)(**{**cfg.__dict__, "expected_remote": "me/private-repo"})
+        argv = bridge.build_argv(helpers.runtime(self, cfg), "2026-12-24")
+        self.assertEqual(argv[-1], "--expected-remote=me/private-repo")
+        self.assertEqual(argv.count("--expected-remote=me/private-repo"), 1)
+
 
 class EnvTests(unittest.TestCase):
     def test_env_contents(self):
