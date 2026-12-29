@@ -34,7 +34,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(cfg.spare_path, other)
 
     def test_rejects_bad_values(self):
-        for text in ('port = "80"', "port = 80", "port = true", "bogus = 1", "state_ref = 3", 'state_ref = "-x"', 'state_ref = "a..b"', "x = ["):
+        for text in ('port = "80"', "port = 80", "port = true", "bogus = 1", "state_ref = 3", 'state_ref = "-x"', 'state_ref = "a..b"', "x = [", 'expected_remote = "-x/y"', 'expected_remote = "a/b/c"', 'expected_remote = "a b/c"', 'expected_remote = "ab"'):
             with self.subTest(text=text), self.assertRaises(config.ConfigError):
                 config.load(self.write(text), env={})
 
