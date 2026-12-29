@@ -161,6 +161,13 @@ wording, Unknown never shown as zero, the ADR 0011 look.
   a fresh authenticator code (same lockout as sign-in), checked by `targets_cli.check`, under the state lock.
   Whether real orders are on is decided by audit-event order (the approval must come after the newest Alpaca or
   bank connection), not by clock readings, which can tie.
+- **Phase 7: deployment files in `deploy/`.** `install.sh` (Ubuntu 24.04 on Ampere A1; ufw allows only SSH;
+  automatic security updates; a `spare` system user; code owned by root and read-only to the service; hashed
+  installs), sandboxed systemd units (gunicorn on 127.0.0.1:8000 only; `ProtectSystem=strict` with write access to
+  the state, database and backup folders only), timers (sync daily 13:00 UTC, buy on weekdays 15:30 UTC without
+  catch-up, backup 04:00 UTC), and `manage.py backup` / `restore_backup`: AES-GCM encrypted archives of a
+  consistent database copy and the state folder under a separate backup key, newest 30 kept, restored only into a
+  new folder. `deploy/README.md` is the runbook.
 - **Open owner decision:** the CLI's go-live gate (`go_live.json`, the two-week paper run of phase 9) is not used
   by the hosted app; its dry runs on the live account take that role. The owner can choose to connect a paper
   account first and run it for two weeks before connecting the live one.

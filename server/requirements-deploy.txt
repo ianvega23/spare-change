@@ -1,0 +1,7 @@
+# The server only (docs/adr/0012 phase 7): the app's requirements plus the WSGI server. Same rule: exact versions
+# with the SHA-256 of every published wheel. Install with
+# `pip install --require-hashes --only-binary :all: -r requirements.txt -r requirements-deploy.txt`.
+gunicorn==27.0.1 \
+    --hash=sha256:378b26b9a38adcf4592f28828233c1716acc55e833ea06bf48719782efaa0d10
+packaging==26.4 \
+    --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2

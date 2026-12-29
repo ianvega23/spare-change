@@ -79,6 +79,11 @@ SMTP_FROM = os.environ.get("SPARE_SMTP_FROM", "")
 SMTP_TO = os.environ.get("SPARE_SMTP_TO", "")
 MIN_DRY_RUNS_BEFORE_LIVE = 2
 
+# Nightly encrypted backups (phase 7). The backup key is separate from the token key; keep a copy off the server.
+BACKUP_DIR = os.environ.get("SPARE_BACKUP_DIR", "")
+BACKUP_KEY = os.environ.get("SPARE_BACKUP_KEY", "")
+BACKUP_KEEP = 30
+
 INSTALLED_APPS = [
     "django.contrib.auth",
     "django.contrib.contenttypes",

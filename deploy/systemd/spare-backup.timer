@@ -1,0 +1,9 @@
+[Unit]
+Description=Spare Change: nightly encrypted backup
+
+[Timer]
+OnCalendar=*-*-* 04:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
