@@ -17,20 +17,22 @@ from . import crypto, totp
 from .models import AuditEvent, OwnerSecurity, SigninGuard
 
 WEB = Path(settings.BASE_DIR).parent / "dashboard" / "web"
-ASSETS = {  # the only files served from dashboard/web, read once
-    "tokens.css": "text/css; charset=utf-8", "styles.css": "text/css; charset=utf-8",
-    "fonts/InterVariable.woff2": "font/woff2", "icons/logo.svg": "image/svg+xml",
-    "icons/overview.svg": "image/svg+xml", "icons/holdings.svg": "image/svg+xml",
-    "icons/ledger.svg": "image/svg+xml", "icons/setup.svg": "image/svg+xml", "icons/refresh.svg": "image/svg+xml",
+OWN = Path(__file__).resolve().parent / "static"
+ASSETS = {  # the only files served, read once: the design from dashboard/web, plus this app's own scripts
+    "tokens.css": (WEB, "text/css; charset=utf-8"), "styles.css": (WEB, "text/css; charset=utf-8"),
+    "fonts/InterVariable.woff2": (WEB, "font/woff2"), "icons/logo.svg": (WEB, "image/svg+xml"),
+    "icons/overview.svg": (WEB, "image/svg+xml"), "icons/holdings.svg": (WEB, "image/svg+xml"),
+    "icons/ledger.svg": (WEB, "image/svg+xml"), "icons/setup.svg": (WEB, "image/svg+xml"),
+    "icons/refresh.svg": (WEB, "image/svg+xml"), "bank.js": (OWN, "text/javascript; charset=utf-8"),
 }
-_CACHE = {name: (WEB / name).read_bytes() for name in ASSETS if (WEB / name).is_file()}
+_CACHE = {name: (folder / name).read_bytes() for name, (folder, _) in ASSETS.items() if (folder / name).is_file()}
 
 
 @require_GET
 def asset(request, name):
     if name not in _CACHE:
         raise Http404()
-    response = HttpResponse(_CACHE[name], content_type=ASSETS[name])
+    response = HttpResponse(_CACHE[name], content_type=ASSETS[name][1])
     response["Cache-Control"] = "no-cache"  # revalidate, so a deploy shows up at once
     return response
 
@@ -158,3 +160,90 @@ def alpaca_disconnect(request):
     request.session["flash"] = ("Alpaca is disconnected here. To cut it off completely, also remove Spare Change "
                                 "under Connected apps in your Alpaca dashboard." if removed else "Alpaca was not connected.")
     return redirect("account")
+
+
+# ---------------------------------------------------------------- Plaid (phase 4)
+
+import json as _json  # noqa: E402
+
+from django.http import JsonResponse  # noqa: E402
+from django.middleware.csrf import get_token  # noqa: E402
+
+from . import plaid  # noqa: E402
+from .headers import PLAID_CSP  # noqa: E402
+
+MAX_JSON = 16 * 1024
+
+
+def _json_body(request):
+    if request.content_type != "application/json" or len(request.body) > MAX_JSON:
+        return None
+    try:
+        data = _json.loads(request.body)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+@login_required
+@require_GET
+def bank_page(request):
+    conn = plaid.stored()
+    last = AuditEvent.objects.filter(kind__in=("bank_sync", "bank_sync_failed", "bank_relink_needed")).first()
+    response = render(request, "web/bank.html", {
+        "configured": plaid.configured(), "conn": conn, "env": settings.PLAID_ENV, "last": last,
+        "csrf": get_token(request), "message": request.session.pop("flash", None)})
+    if plaid.configured():
+        response["Content-Security-Policy"] = PLAID_CSP  # Plaid's script and window, on this page only
+        response["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups"  # bank-site logins open a popup
+    return response
+
+
+@login_required
+@require_POST
+def bank_link_token(request):
+    body = _json_body(request)
+    if body is None or not plaid.configured():
+        return JsonResponse({"error": "Plaid is not set up on this server yet."}, status=400)
+    try:
+        return JsonResponse({"link_token": plaid.link_token(relink=body.get("relink") is True)})
+    except plaid.LinkError as e:
+        return JsonResponse({"error": str(e)}, status=502)
+
+
+@login_required
+@require_POST
+def bank_exchange(request):
+    body = _json_body(request)
+    if body is None or not plaid.configured():
+        return JsonResponse({"error": "Plaid is not set up on this server yet."}, status=400)
+    try:
+        plaid.finish(body)
+    except plaid.LinkError as e:
+        return JsonResponse({"error": str(e)}, status=400)
+    request.session["flash"] = "Your bank is linked. Press Sync now to read recent purchases."
+    return JsonResponse({"ok": True})
+
+
+@login_required
+@require_POST
+def bank_sync(request):
+    result = plaid.sync()
+    if result["ok"]:
+        n = result["added"]
+        request.session["flash"] = "No new purchases." if n == 0 else f"{n} new round-up{'s' if n != 1 else ''} recorded."
+    else:
+        request.session["flash"] = {"not_linked": "Link your bank first.",
+                                    "relink": "Your bank needs you to sign in again. Press Relink.",
+                                    "busy": "Another sync or buy is running. Try again in a minute.",
+                                    }.get(result["reason"], "The sync failed. Try again later.")
+    return redirect("bank")
+
+
+@login_required
+@require_POST
+def bank_unlink(request):
+    removed = plaid.unlink()
+    request.session["flash"] = "Your bank is unlinked." if removed else "No bank was linked."
+    return redirect("bank")
+

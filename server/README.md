@@ -40,3 +40,10 @@ which defaults to paper; dev defaults to `paper`). Until phase 5 the app can onl
 positions; it never places orders. Disconnect removes the token here; also remove the app under Connected apps in
 Alpaca to cut it off there.
 
+## Plaid (phase 4)
+
+Set `SPARE_PLAID_CLIENT_ID`, `SPARE_PLAID_SECRET` and `SPARE_PLAID_ENV` (`production` on the server for the Trial
+plan's real banks; dev defaults to `sandbox`, Plaid's test bank: user `user_good`, password `pass_good`). The bank
+page at `/bank/` opens Plaid Link; Sync now (or `python manage.py sync_bank`, which the daily timer runs) records
+new posted purchases as round-ups in `SPARE_STATE_DIR`. Unlink revokes the token at Plaid.
+

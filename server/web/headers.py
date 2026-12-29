@@ -19,3 +19,7 @@ class SecurityHeadersMiddleware:
         response.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
         response.setdefault("Cross-Origin-Resource-Policy", "same-origin")
         return response
+
+# The bank page only: Plaid Link must load Plaid's own script from Plaid's CDN and open Plaid's window (an iframe).
+PLAID_LINK_JS = "https://cdn.plaid.com/link/v2/stable/link-initialize.js"
+PLAID_CSP = CSP.replace("script-src 'self'", f"script-src 'self' {PLAID_LINK_JS}") + "; frame-src https://cdn.plaid.com"

@@ -128,6 +128,27 @@ by `client_order_id` afterwards.
 `spare/core` money rules and tests, integer cents, the guard's hard limits, the never "invested" or "filled"
 wording, Unknown never shown as zero, the ADR 0011 look.
 
+## Amendments while building
+
+- **Phase 4: the money records stay in the state-folder format.** Instead of moving the ledger into SQLite, the
+  app keeps a folder (`SPARE_STATE_DIR`, outside the code checkout) in exactly the format `spare/core` already
+  reads and writes: `ledger.jsonl`, `targets.json`, `config.toml` and the rest. The existing round-up, buy,
+  reconcile and snapshot code then runs on it unchanged, and the dashboard's numbers come from the same snapshot
+  builder. SQLite holds only the app's own records: the owner account, encrypted tokens and the audit log.
+  Backups cover both.
+- **Phase 4: Plaid on the bank page.** Plaid Link must load Plaid's script from `cdn.plaid.com` (Plaid does not
+  allow self-hosting it), so the bank page alone gets `script-src` and `frame-src` for that host. Every other page
+  keeps the strict policy. Unlink calls Plaid's `/item/remove`, which revokes the bank token. Trial slots are not
+  given back either way, so revoking costs nothing. **Accepted risk:** that script runs with the bank page's full
+  powers (Plaid offers no integrity hash). A compromised `cdn.plaid.com` could read the account and bank pages and
+  press their buttons, but no page can place an order, `connect-src 'self'` blocks easy exfiltration, and the
+  script is allowed on that one page only, by its exact URL. The bank page also sends
+  `Cross-Origin-Opener-Policy: same-origin-allow-popups`, because many banks log in through a popup.
+- **Phase 4: one writer at a time.** Sync now, the daily sync and the weekly buy take a lock on the state folder
+  (a thread lock plus an OS file lock), so two of them can never record the same purchase twice.
+- **Phase 3: Alpaca access stays read-only until phase 5** (`ReadOnlyAlpaca`); the HTTP transport never follows
+  redirects.
+
 ## Rejected
 
 - **GitHub Actions and the `state` branch:** the owner wants the app independent of GitHub.

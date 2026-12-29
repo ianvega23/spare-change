@@ -1,0 +1,36 @@
+{% extends "web/base.html" %}
+{% block title %}Bank{% endblock %}
+{% block main %}
+<div class="page">
+  <div class="page-head">
+    <h1 id="page-title">Bank</h1>
+    <p class="page-sub">Plaid reads your card purchases so Spare Change can work out round-ups. It cannot move money.</p>
+  </div>
+  {% if message %}<div class="notice notice-ink" role="status"><div class="notice-body"><p class="notice-title">{{ message }}</p></div></div>{% endif %}
+  {% if not configured %}
+    <section class="sheet"><h2>Link your bank</h2><p class="muted">Not set up on this server yet: the Plaid client id and secret are missing.</p></section>
+  {% elif conn %}
+    <section class="sheet">
+      <h2>{{ conn.institution|default:"Your bank" }}</h2>
+      <p class="muted">{% if env == "sandbox" %}Plaid test bank (sandbox){% else %}Linked through Plaid{% endif %}</p>
+      {% if conn.accounts %}<ul class="rows">{% for a in conn.accounts %}<li><span>{{ a.name|default:"Account" }}{% if a.subtype %} ({{ a.subtype }}){% endif %}</span><span class="muted row-side">{% if a.mask %}ending {{ a.mask }}{% endif %}</span></li>{% endfor %}</ul>{% endif %}
+      <p class="muted">{% if last %}Last sync: {{ last.at|date:"j M Y, H:i" }} UTC, {{ last.detail|default:last.kind }}{% else %}Not synced yet{% endif %}</p>
+      <div class="cmd-row">
+        <form method="post" action="/bank/sync">{% csrf_token %}<button class="btn" type="submit">Sync now</button></form>
+        <button class="btn btn-small" id="link-bank" type="button" data-csrf="{{ csrf }}" data-relink="1">Relink</button>
+        <form method="post" action="/bank/unlink">{% csrf_token %}<button class="btn btn-small" type="submit">Unlink</button></form>
+      </div>
+      <p id="bank-status" class="muted" role="status"></p>
+    </section>
+  {% else %}
+    <section class="sheet">
+      <h2>Link your bank</h2>
+      <p>Plaid opens its own window. You sign in to your bank there; Spare Change never sees your bank password and only gets read access to transactions.</p>
+      <p><button class="btn" id="link-bank" type="button" data-csrf="{{ csrf }}" data-relink="0">Link bank</button></p>
+      <p id="bank-status" class="muted" role="status"></p>
+    </section>
+  {% endif %}
+  <p><a href="/">Home</a></p>
+</div>
+{% if configured %}<script src="https://cdn.plaid.com/link/v2/stable/link-initialize.js"></script><script src="/bank.js"></script>{% endif %}
+{% endblock %}
