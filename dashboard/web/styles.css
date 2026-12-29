@@ -46,8 +46,9 @@ h1:focus-visible { outline: var(--focus-width) solid var(--color-focus); outline
 .asof { font-size: var(--text-sm); }
 .status { font-size: var(--text-sm); min-height: var(--space-6); padding-top: var(--space-2); }
 
-nav { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: var(--border-width) solid var(--color-border); margin-top: var(--space-2); }
+nav { display: flex; flex-wrap: wrap; border-bottom: var(--border-width) solid var(--color-border); margin-top: var(--space-2); }
 nav a {
+  flex: 1 1 auto; padding-inline: var(--space-4); text-align: center;
   display: flex; align-items: center; justify-content: center; min-height: var(--tap-min);
   color: var(--color-text-muted); text-decoration: none; font-weight: var(--weight-medium);
   border-bottom: var(--focus-width) solid transparent; margin-bottom: calc(var(--border-width) * -1);
@@ -175,7 +176,8 @@ table.data { width: 100%; border-collapse: collapse; font-variant-numeric: tabul
   .facts dt:last-of-type { border-bottom: var(--border-width) solid var(--color-border); }
 }
 @media (min-width: 60ch) {
-  nav { grid-template-columns: repeat(4, max-content); gap: var(--space-6); }
+  nav { gap: var(--space-6); }
+  nav a { flex: 0 0 auto; padding-inline: 0; }
   main { padding-top: var(--space-7); }
 }
 
@@ -214,3 +216,17 @@ table.data { width: 100%; border-collapse: collapse; font-variant-numeric: tabul
 .drift { display: inline-flex; align-items: center; gap: var(--space-3); }
 .shape-ring, .shape-diamond, .shape-triangle { color: var(--color-text); }
 .chip .shape { color: inherit; }
+
+/* ---- transactions: one panel per week, totals first, then a table (wide) or a list (narrow) */
+.legend-line { max-width: 70ch; }
+.week { display: grid; gap: var(--space-4); }
+.week h2 { margin-bottom: 0; }
+.week-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14ch), 1fr)); gap: var(--space-3) var(--space-5); }
+.week-totals dt { color: var(--color-text-muted); font-size: var(--text-sm); }
+.week-totals dd { font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.merchant, .merchant-cell { overflow-wrap: anywhere; min-width: 0; }
+.data .merchant-cell { font-weight: var(--weight-regular); }
+.txns { list-style: none; }
+.txns li { display: grid; gap: var(--space-2); justify-items: start; padding: var(--space-3) 0; border-bottom: var(--border-width) solid var(--color-border); min-width: 0; font-variant-numeric: tabular-nums; }
+.txns li:last-child { border-bottom: 0; }
+.txn-money { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); }

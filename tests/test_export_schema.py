@@ -9,7 +9,7 @@ from spare.export import codes, schema
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SNAPSHOTS = ROOT / "tests" / "fixtures" / "snapshots"
-VALID = ("healthy", "empty", "stale", "paused", "dry_run", "relink")
+VALID = ("healthy", "empty", "stale", "paused", "dry_run", "relink", "transactions")
 CANARY = "CANARY-STARBUCKS-4417"
 
 
@@ -119,7 +119,10 @@ class Strictness(unittest.TestCase):
             snap = load("healthy")
             del snap[key]
             with self.subTest(key):
-                self.assertRejects(snap, key)
+                if key in schema.OPTIONAL_TOP_KEYS:
+                    self.assertEqual(schema.validate(snap), [])  # optional since minor 1
+                else:
+                    self.assertRejects(snap, key)
 
     def test_float_money_rejected(self):
         for path in ("pot_cents", "invested_month_cents", "month_room_cents", "invested_total_cents",

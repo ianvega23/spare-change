@@ -131,7 +131,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("snapshot", help="export a read-only JSON snapshot of the state for the website")
     p = sub.add_parser("fixtures", help="write a synthetic state directory (demo and test data)")
     p.add_argument("--out", required=True, help="directory to create (must be empty or new)")
-    p.add_argument("--scenario", required=True, help="healthy, empty, stale, paused, dry_run or relink")
+    p.add_argument("--scenario", required=True, help="healthy, empty, stale, paused, dry_run, relink or transactions")
     for name in LATER:
         sub.add_parser(name, help=f"coming in phase {LATER[name]}")
     raw = sys.argv[1:] if argv is None else argv

@@ -41,7 +41,7 @@ class WebSourceRulesTests(unittest.TestCase):
 
 
 class ContractFixturesTests(unittest.TestCase):
-    NAMES = ("healthy", "empty", "stale", "paused", "dry_run", "relink", "incompatible")
+    NAMES = ("healthy", "empty", "stale", "paused", "dry_run", "relink", "transactions", "incompatible")
 
     def test_goldens_present_and_pass_the_site_contract_check(self):
         import json

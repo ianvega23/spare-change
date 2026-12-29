@@ -1,0 +1,74 @@
+# ADR 0008: Targets from the dashboard
+
+**Status:** accepted (owner decisions, 2026-12-28)
+
+## Context
+
+The owner wants to enter a percentage for each allowed ETF, check it against the real guardrails, and
+save it once as the starting targets. The Telegram onboarding that normally proposes a first allocation is
+deferred. `guard.classify` treats a first allocation as "big", so it would normally need a signed Approve.
+
+## Decision
+
+- New code lives in `spare/targets_cli.py`, registered in `cli.py` like `snapshot`. It is outside
+  `spare/core`, and `guard.py` is unchanged. It only calls `guard.validate_targets` and
+  `config.load_universe`.
+- Wire format is integer basis points. Each value must be a multiple of 100 (whole percents, as `guard`
+  requires). The CLI converts `bps / 10000` at the boundary.
+- **`spare targets check`** (read-only):
+  - Input is JSON on stdin, at most 2 KB: `{"weights_bps": {"VTI": 3500, ...}}`. Shape is pre-validated:
+    symbol pattern, at most 50 entries, integer 1..10000, multiple of 100, sum exactly 10000.
+  - Limits come from `config.toml` on the already-fetched `--state-ref`. No network call. An invalid
+    config exits with `config_invalid`.
+  - Output is `{"ok": bool, "errors": [{"code": enum, "symbol": sym|null}]}`, at most 10 errors. Enum:
+    `over_etf_cap, too_few_holdings, not_allowed, not_whole_percent, sum_not_100, stocks_disabled,
+    weight_not_positive, other`. A test drives every branch of `guard.validate_targets` and asserts none
+    maps to `other`, so wording drift in guard fails the build.
+- **Bridge:** `POST /api/targets/check` uses the same machinery as the exporter: fixed argv, `shell=False`,
+  scrubbed environment, 10 s timeout, stdin from the validated body, 4 KB stdout cap, single flight and at
+  most 2 calls per second. No `--fetch`, no credentials.
+- **Allowed ETFs:** a second optional minor bump (schema 1.2) adds `target_rules: {"allowed": [symbols, at
+  most 50], "min_holdings": int, "max_etf_bps": int, "stocks_enabled": bool}`, derived from `Universe`
+  and the config limits. Fund names are static text in the site's `copy.js`.
+- **Targets page:** a form only when `targets.status == "none"`; otherwise read-only with "Changes go
+  through proposals and Approve." On a passing check it shows a copy-ready command
+  `python -m spare targets set VTI=3500 VXUS=2000 ...` (tokens `[A-Z.]+=\d+` only).
+- **`spare targets set`** is the only writer and is never called by the site:
+  - Needs a TTY. Fetches `origin/state` through the existing reader with the expected-remote check, then
+    re-validates everything itself and trusts nothing from `check`.
+  - Refuses if `targets.json` exists (even invalid or empty) or any proposal is pending.
+  - Prints the table and requires the typed word `SAVE`.
+  - Makes one commit in a temporary clone of the state branch, using the owner's own git identity and
+    login, no force, no trailers. It writes `targets.json` as `proposals.decide` does:
+    `{"targets": {...}, "source": "owner_cli", "approved_at": <iso>}`, and appends one line to
+    `decisions.jsonl`: `{"type": "seed_targets", "at": ..., "by": "owner_cli"}`.
+  - On a non-fast-forward rejection it refetches, rechecks the refusals and retries, at most 3 times.
+  - Exit codes: 0 ok, 2 usage, 3 invalid (guard), 4 `targets_exist`, 5 `proposal_pending`,
+    6 `state_unavailable`, 7 `push_failed`, 8 `cancelled`.
+- **Owner exceptions, accepted 2026-12-28:** (1) seeding the first allocation through `targets set`
+  instead of a signed Approve, with the conditions above; (2) after seeding, `brain.json` is untouched, so
+  the Sunday brain may auto-apply a small change (10 points or less) under the existing rules.
+- After seeding the normal flow applies: `classify` and the 10-point and weekly rules in `guard`, with the
+  first allocation counted as big.
+
+## Rejected
+
+A JavaScript copy of guard (it would drift); reimplementing guard in `spare_site` (money maths in the
+site); Pyodide or WASM (heavy, still duplicates); an HTTP service in `spare/core`; letting the site write
+state itself (it would hold push rights and bypass the signed flow).
+
+## Threat model
+
+Any local process can call `/api/targets/check`. Worst case: a few CPU-bound subprocess runs (bounded by
+single flight and the rate limit) and a yes/no answer about weights it supplied. The output carries no
+state, so it cannot read anything, and `set` trusts nothing from it. CSRF from a web page: require the
+exact Origin `http://127.0.0.1:<port>` or `http://localhost:<port>` (missing or `null` refused), exactly
+one Host, `Content-Type: application/json`, header `X-Spare-Site: targets-check`, a body of 2 KB or less
+and no CORS headers. This is the same bar as `/api/refresh`, and "Known exposure" in the dashboard's
+ADR 0002 stays true. Any future endpoint that writes needs real authentication first.
+
+## Tests
+
+Guard parity (`check` agrees with `validate_targets` on 36%, 4 holdings, a symbol outside the allowlist, a
+non-multiple of 100, a sum of 9900); the `set` refusal matrix (existing, invalid, empty, pending proposal,
+concurrent push); Origin, Host and CSRF negatives; env scrub; `spare/core` untouched.

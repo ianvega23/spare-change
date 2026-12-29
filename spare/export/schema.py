@@ -15,9 +15,10 @@ import re
 from datetime import date, datetime
 
 from . import codes
+from .merchant import MERCHANT_PATTERN
 
 SCHEMA_VERSION = 1  # major: bumped when a required field is added, removed or changes meaning
-SCHEMA_MINOR = 0    # bumped when an optional field is added
+SCHEMA_MINOR = 1    # bumped when an optional field is added (1: the `transactions` key, docs/adr/0007)
 SUPPORTED_MAJORS = (1,)
 PRODUCER_NAME = "spare-change"
 
@@ -25,6 +26,9 @@ MAX_CENTS = 10 ** 12  # $10 billion; anything bigger is a bug, not a balance
 MAX_SAFE_INT = 2 ** 53  # JavaScript cannot represent integers above this exactly; always rejected
 MAX_BUYS = 10
 MAX_ALERTS = 5
+MAX_TXN_WEEKS = 8
+MAX_TXN_ROWS_PER_WEEK = 100
+MAX_TXN_ROWS = 400
 STALE_RUN_DAYS = 3  # mirrors spare.jobs.STALE_RUN_DAYS (not imported: the schema stays standalone)
 
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -33,6 +37,7 @@ _HEX40 = re.compile(r"[0-9a-f]{40}")
 _ALIAS = re.compile(r"[0-9a-f]{16,64}")
 _VERSION = re.compile(r"\d{1,3}\.\d{1,3}\.\d{1,3}(?:[-+][0-9A-Za-z.]{1,20})?")
 _SYMBOL = re.compile(r"[A-Z][A-Z0-9.]{0,9}")
+_WEEK = re.compile(r"\d{4}-W\d{2}")
 
 _UNREADABLE = frozenset({"unreadable"})
 _NOT_APPLICABLE = frozenset({"not_applicable"})
@@ -65,6 +70,9 @@ NULLABLE: dict[str, frozenset[str]] = {
     "bank.status": _LATER, "bank.last_sync_at": _LATER, "bank.last_reconciliation_at": _LATER,
     "bank.workflow_run_id": _LATER,
     "execution_state": frozenset({"not_available_yet", "unreadable"}),
+    "transactions.weeks.paid_cents": frozenset({"no_data"}),
+    "transactions.rows.paid_cents": frozenset({"no_data"}),
+    "transactions.rows.merchant": frozenset({"no_data"}),
 }
 _CONFIG_DEPENDENT = ("enabled", "dry_run", "multiplier", "buy_weekday", "monthly_cap_cents",
                      "broker", "bank", "alpaca_env", "live_unlocked")
@@ -76,6 +84,7 @@ TOP_KEYS = ("schema_version", "schema_minor", "generated_at", "as_of", "producer
             "invested_month_cents", "month_room_cents", "invested_total_cents", "cash_cents",
             "cash_as_of", "next_buy", "targets", "holdings", "valuation", "shadow", "recent_buys",
             "alerts", "proposals", "last_run", "freshness", "bank", "execution_state")
+OPTIONAL_TOP_KEYS = ("transactions",)  # added in minor 1; absent when the producer's minor is 0
 
 
 def _reject_constant(name):
@@ -181,12 +190,12 @@ class _Validator:
             return None
         return v
 
-    def obj(self, path, v, keys):
+    def obj(self, path, v, keys, optional=()):
         if not isinstance(v, dict):
             self.err(path, "must be an object")
             return None
         for k in v:
-            if k not in keys:
+            if k not in keys and k not in optional:
                 self.err(f"{path}.{k}" if path else str(k), "unknown key")
         for k in keys:
             if k not in v:
@@ -219,10 +228,10 @@ class _Validator:
 
     def run(self) -> list[str]:
         s = self.snap
-        self.obj("", s, TOP_KEYS)
+        self.obj("", s, TOP_KEYS, OPTIONAL_TOP_KEYS)
         g = s.get
         self.integer("schema_version", g("schema_version"), SCHEMA_VERSION, SCHEMA_VERSION)
-        self.integer("schema_minor", g("schema_minor"), 0, SCHEMA_MINOR)
+        minor = self.integer("schema_minor", g("schema_minor"), 0, SCHEMA_MINOR)
         self.stamp("generated_at", g("generated_at"))
         as_of = self.day("as_of", g("as_of"))
         self.producer(g("producer"))
@@ -263,6 +272,10 @@ class _Validator:
         self.bank(g("bank"))
         self.nullable("execution_state", g("execution_state"),
                       lambda p, v: self.choice(p, v, codes.EXECUTION_STATES))
+        if "transactions" in s:
+            if minor == 0:
+                self.err("transactions", "needs schema_minor 1 or higher")
+            self.transactions(g("transactions"))
 
         self.blocker_rules(nb, cfg, tg, g("pot_cents"), g("month_room_cents"))
         self.estimate_rules(nb, g("pot_cents"), g("month_room_cents"), cfg)
@@ -525,6 +538,109 @@ class _Validator:
         self.nullable("bank.last_reconciliation_at", v.get("last_reconciliation_at"), self.stamp)
         self.nullable("bank.workflow_run_id", v.get("workflow_run_id"),
                       lambda p, x: self.integer(p, x, 1, 10 ** 15))
+
+    # ---- transactions (minor 1, docs/adr/0007) ------------------------------------------------
+
+    def transactions(self, v):
+        v = self.obj("transactions", v, ("weeks", "older_weeks_omitted"))
+        if v is None:
+            return
+        older = self.boolean("transactions.older_weeks_omitted", v.get("older_weeks_omitted"))
+        weeks = self.array("transactions.weeks", v.get("weeks"), MAX_TXN_WEEKS)
+        total, previous = 0, None
+        for i, week in enumerate(weeks):
+            start, shown = self.week(f"transactions.weeks[{i}]", week)
+            total += shown
+            if start is not None:
+                if previous is not None and start >= previous:
+                    self.err(f"transactions.weeks[{i}].start", "weeks must be newest first, each once")
+                previous = start
+        if total > MAX_TXN_ROWS:
+            self.err("transactions.weeks", f"at most {MAX_TXN_ROWS} rows in total")
+        if older is True and len(weeks) != MAX_TXN_WEEKS:
+            self.err("transactions.older_weeks_omitted", "can only be true when all 8 weeks are listed")
+
+    def week(self, p, w):
+        """Check one week. Returns (its Monday as a date or None, number of rows listed)."""
+        w = self.obj(p, w, ("week", "start", "count", "paid_cents", "roundup_cents", "committed_cents",
+                            "rows_omitted", "rows"))
+        if w is None:
+            return None, 0
+        label = self.pattern(f"{p}.week", w.get("week"), _WEEK, "an ISO week like 2026-W10")
+        start_text = self.day(f"{p}.start", w.get("start"))
+        start = None
+        if start_text is not None:
+            start = date.fromisoformat(start_text)
+            iso = start.isocalendar()
+            if start.weekday() != 0:
+                self.err(f"{p}.start", "must be a Monday")
+                start = None
+            elif label is not None and label != f"{iso[0]}-W{iso[1]:02d}":
+                self.err(f"{p}.week", "must be the ISO week that start falls in")
+        count = self.integer(f"{p}.count", w.get("count"), 1, 10 ** 7)
+        paid = self.nullable(f"{p}.paid_cents", w.get("paid_cents"), self.money, "transactions.weeks.paid_cents")
+        roundup = self.money(f"{p}.roundup_cents", w.get("roundup_cents"))
+        committed = self.money(f"{p}.committed_cents", w.get("committed_cents"))
+        omitted = self.integer(f"{p}.rows_omitted", w.get("rows_omitted"), 0, 10 ** 7)
+        rows = self.array(f"{p}.rows", w.get("rows"), MAX_TXN_ROWS_PER_WEEK)
+
+        sums = {"roundup": 0, "committed": 0, "paid": 0, "ok": True, "paid_null": False}
+        last_day = None
+        for j, row in enumerate(rows):
+            day = self.row(f"{p}.rows[{j}]", row, start, sums)
+            if day is not None and last_day is not None and day > last_day:
+                self.err(f"{p}.rows[{j}].date", "rows must be sorted by date, newest first")
+            last_day = day if day is not None else last_day
+
+        if count is not None and omitted is not None and count != len(rows) + omitted:
+            self.err(f"{p}.count", "must equal the rows listed plus rows_omitted")
+        if roundup is not None and committed is not None and committed > roundup:
+            self.err(f"{p}.committed_cents", "cannot exceed roundup_cents")
+        if sums["ok"] and roundup is not None and committed is not None and omitted is not None:
+            if omitted == 0:
+                if committed != sums["committed"]:
+                    self.err(f"{p}.committed_cents", "must equal the sum over committed rows")
+                if roundup != sums["roundup"]:
+                    self.err(f"{p}.roundup_cents", "must equal the sum over rows")
+                if (w.get("paid_cents") is None) != sums["paid_null"] or (
+                        paid is not None and paid != sums["paid"]):
+                    self.err(f"{p}.paid_cents", "must be the sum of row paid_cents, null if any row is null")
+            else:
+                if committed < sums["committed"]:
+                    self.err(f"{p}.committed_cents", "cannot be below the committed rows listed")
+                if roundup < sums["roundup"]:
+                    self.err(f"{p}.roundup_cents", "cannot be below the rows listed")
+                if paid is not None and (sums["paid_null"] or paid < sums["paid"]):
+                    self.err(f"{p}.paid_cents", "contradicts the rows listed")
+        return start, len(rows)
+
+    def row(self, p, row, start, sums):
+        row = self.obj(p, row, ("date", "merchant", "paid_cents", "roundup_cents", "status"))
+        if row is None:
+            sums["ok"] = False
+            return None
+        day_text = self.day(f"{p}.date", row.get("date"))
+        day = date.fromisoformat(day_text) if day_text else None
+        if day is not None and start is not None and not 0 <= (day - start).days <= 6:
+            self.err(f"{p}.date", "must fall in the week")
+        self.nullable(f"{p}.merchant", row.get("merchant"),
+                      lambda pp, x: self.pattern(pp, x, MERCHANT_PATTERN,
+                                                 "1 to 40 characters from A-Z a-z 0-9 space & ' . , # * / + @ ( ) -"),
+                      "transactions.rows.merchant")
+        paid = self.nullable(f"{p}.paid_cents", row.get("paid_cents"), self.money, "transactions.rows.paid_cents")
+        roundup = self.money(f"{p}.roundup_cents", row.get("roundup_cents"))
+        status = self.choice(f"{p}.status", row.get("status"), codes.TXN_STATUSES)
+        if roundup is None or status is None or (paid is None and row.get("paid_cents") is not None):
+            sums["ok"] = False
+        else:
+            sums["roundup"] += roundup
+            if status == "committed":
+                sums["committed"] += roundup
+            if paid is None:
+                sums["paid_null"] = True
+            else:
+                sums["paid"] += paid
+        return day
 
     # ---- cross-field rules ------------------------------------------------------------------
 

@@ -300,6 +300,17 @@ class BridgeCacheTests(unittest.TestCase):
         env = self.b.get(force=True)
         self.assertEqual(env["snapshot"]["mode"], "live")  # never falls back to the discarded one
 
+    def test_transactions_pass_through_untouched_and_are_optional(self):
+        contracts = helpers.ROOT / "contract"
+        self.assertNotIn("transactions", self.b.get()["snapshot"])  # the minimal stub has none: optional
+        want = json.loads((contracts / "transactions.json").read_text(encoding="utf-8"))
+        self.assertEqual(want["schema_minor"], 1)
+        helpers.set_mode(self.cfg.spare_path, "ok", golden=str(contracts / "transactions.json"))
+        self.now += 11
+        env = self.b.get(force=True)
+        self.assertTrue(env["ok"])
+        self.assertEqual(env["snapshot"]["transactions"], want["transactions"])
+
     def test_envelope_never_carries_account_alias(self):
         golden = json.loads(helpers.GOLDEN.read_text(encoding="utf-8"))
         golden["account_alias"] = "abcdef0123456789abcdef"

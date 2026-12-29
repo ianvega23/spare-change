@@ -77,6 +77,15 @@ export const NULL_REASONS = {
   unreadable: "Unreadable",
 };
 
+// Transaction status: "In an order" means the round-up is covered by a buy order placed (oldest first), not a
+// confirmed fill. Never "invested" or "filled".
+export const TX_STATUS = {
+  committed: { label: "In an order", shape: "circle", tone: "info" },
+  waiting: { label: "Waiting for the next buy", shape: "ring", tone: "neutral" },
+};
+export const TX_STATUS_UNKNOWN = { label: "Status unknown", shape: "triangle", tone: "warn" };
+export const TX_LEGEND = "Round-ups are matched to buy orders oldest first. An order placed is not a confirmed fill.";
+
 export const STATE_SOURCES = { git: "Git (state branch)", directory: "Directory", fixture: "Fixture" };
 export const FILL_STATES = { pending: "Pending", filled: "Filled", partial: "Partly filled", canceled: "Canceled", rejected: "Rejected" };
 

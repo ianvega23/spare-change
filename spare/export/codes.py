@@ -1,13 +1,14 @@
 """The closed lists of strings a snapshot may contain. Anything else fails validation.
 
-Free text (messages, reasons, summaries, errors), merchant text and ids never reach a snapshot;
-the exporter maps them onto these codes. Order matters where noted (it is the canonical order).
+Free text (messages, reasons, summaries, errors) and ids never reach a snapshot; the exporter maps
+them onto these codes. The one exception is the sanitized merchant at transactions.rows.merchant
+(spare.export.merchant, docs/adr/0007). Order matters where noted (it is the canonical order).
 """
 from __future__ import annotations
 
 __all__ = ["MODES", "STATE_SOURCES", "NULL_REASONS", "POT_BASES", "BROKERS", "ALPACA_ENVS", "BANKS",
            "BLOCKERS", "TARGET_STATUSES", "ALERT_CODES", "RUN_STATUSES", "STALE_REASONS",
-           "BANK_STATUSES", "EXECUTION_STATES", "FILL_STATES"]
+           "BANK_STATUSES", "EXECUTION_STATES", "FILL_STATES", "TXN_STATUSES"]
 
 MODES = ("demo", "dry_run", "paper", "live")
 STATE_SOURCES = ("git", "directory", "fixture")
@@ -35,3 +36,7 @@ BANK_STATUSES = ("connected", "relink_required", "failed", "unknown")  # after 3
 EXECUTION_STATES = ("idle", "pending_submission", "awaiting_reconciliation", "partially_completed",
                     "outcome_unknown", "completed")  # after 3.2
 FILL_STATES = ("pending", "filled", "partial", "canceled", "rejected")  # after 3.6
+
+# transactions weeks rows status: first-in-first-out coverage by non-voided buy orders (docs/adr/0007).
+# "committed" is an order placed, not a confirmed fill; "waiting" is not yet in an order.
+TXN_STATUSES = ("committed", "waiting")

@@ -1,0 +1,392 @@
+{
+  "account_alias": null,
+  "alerts": [
+    {
+      "at": "2026-03-04T14:00:00Z",
+      "code": "order_dead_refunded"
+    }
+  ],
+  "as_of": "2026-03-04",
+  "bank": {
+    "last_reconciliation_at": null,
+    "last_sync_at": null,
+    "status": null,
+    "workflow_run_id": null
+  },
+  "cash_as_of": null,
+  "cash_cents": null,
+  "config": {
+    "alpaca_env": "paper",
+    "bank": "plaid",
+    "broker": "alpaca",
+    "buy_weekday": 0,
+    "dry_run": false,
+    "enabled": true,
+    "live_unlocked": false,
+    "monthly_cap_cents": 20000,
+    "multiplier": 2,
+    "paused": false,
+    "valid": true
+  },
+  "execution_state": null,
+  "freshness": {
+    "stale": false,
+    "stale_reason": "none"
+  },
+  "generated_at": "2026-03-04T15:00:00Z",
+  "holdings": [
+    {
+      "committed_bps": 2264,
+      "committed_cents": 2400,
+      "market_value_cents": null,
+      "symbol": "BND",
+      "target_bps": 2000
+    },
+    {
+      "committed_bps": 1698,
+      "committed_cents": 1800,
+      "market_value_cents": null,
+      "symbol": "SGOV",
+      "target_bps": 1500
+    },
+    {
+      "committed_bps": 1132,
+      "committed_cents": 1200,
+      "market_value_cents": null,
+      "symbol": "VNQ",
+      "target_bps": 1000
+    },
+    {
+      "committed_bps": 2642,
+      "committed_cents": 2800,
+      "market_value_cents": null,
+      "symbol": "VTI",
+      "target_bps": 3500
+    },
+    {
+      "committed_bps": 2264,
+      "committed_cents": 2400,
+      "market_value_cents": null,
+      "symbol": "VXUS",
+      "target_bps": 2000
+    }
+  ],
+  "invested_month_cents": 2600,
+  "invested_total_cents": 10600,
+  "last_run": {
+    "age_days": 0,
+    "at": "2026-03-04T14:05:00Z",
+    "day": "2026-03-04",
+    "ok": true,
+    "status": "not_buy_day"
+  },
+  "ledger_events": 32,
+  "mode": "demo",
+  "month_room_cents": 17400,
+  "next_buy": {
+    "blockers": [
+      "already_bought_this_week"
+    ],
+    "date": "2026-03-09",
+    "estimate_cents": 2975
+  },
+  "pot_basis": "committed",
+  "pot_cents": 2975,
+  "producer": {
+    "commit": null,
+    "name": "spare-change",
+    "version": "0.1.0"
+  },
+  "proposals": {
+    "pending_count": 0
+  },
+  "reasons": {
+    "account_alias": "not_available_yet",
+    "bank.last_reconciliation_at": "not_available_yet",
+    "bank.last_sync_at": "not_available_yet",
+    "bank.status": "not_available_yet",
+    "bank.workflow_run_id": "not_available_yet",
+    "cash_as_of": "not_available_yet",
+    "cash_cents": "not_available_yet",
+    "execution_state": "not_available_yet",
+    "holdings.market_value_cents": "not_available_yet",
+    "recent_buys.fill_state": "not_available_yet",
+    "state_commit": "not_applicable",
+    "transactions.rows.paid_cents": "no_data",
+    "transactions.weeks.paid_cents": "no_data",
+    "valuation.populations_match": "not_available_yet"
+  },
+  "recent_buys": [
+    {
+      "cents": 800,
+      "date": "2026-03-02",
+      "fill_state": null,
+      "symbol": "BND",
+      "voided": false
+    },
+    {
+      "cents": 600,
+      "date": "2026-03-02",
+      "fill_state": null,
+      "symbol": "SGOV",
+      "voided": false
+    },
+    {
+      "cents": 400,
+      "date": "2026-03-02",
+      "fill_state": null,
+      "symbol": "VNQ",
+      "voided": false
+    },
+    {
+      "cents": 1400,
+      "date": "2026-03-02",
+      "fill_state": null,
+      "symbol": "VTI",
+      "voided": true
+    },
+    {
+      "cents": 800,
+      "date": "2026-03-02",
+      "fill_state": null,
+      "symbol": "VXUS",
+      "voided": false
+    },
+    {
+      "cents": 800,
+      "date": "2026-02-23",
+      "fill_state": null,
+      "symbol": "BND",
+      "voided": false
+    },
+    {
+      "cents": 600,
+      "date": "2026-02-23",
+      "fill_state": null,
+      "symbol": "SGOV",
+      "voided": false
+    },
+    {
+      "cents": 400,
+      "date": "2026-02-23",
+      "fill_state": null,
+      "symbol": "VNQ",
+      "voided": false
+    },
+    {
+      "cents": 1400,
+      "date": "2026-02-23",
+      "fill_state": null,
+      "symbol": "VTI",
+      "voided": false
+    },
+    {
+      "cents": 800,
+      "date": "2026-02-23",
+      "fill_state": null,
+      "symbol": "VXUS",
+      "voided": false
+    }
+  ],
+  "roundups_since_last_buy_cents": 1575,
+  "roundups_week_cents": 1275,
+  "schema_minor": 1,
+  "schema_version": 1,
+  "shadow": {
+    "comparison_enabled": false,
+    "invested_cents": 12000,
+    "value_cents": 12480
+  },
+  "state_commit": null,
+  "state_source": "fixture",
+  "targets": {
+    "items": [
+      {
+        "symbol": "BND",
+        "weight_bps": 2000
+      },
+      {
+        "symbol": "SGOV",
+        "weight_bps": 1500
+      },
+      {
+        "symbol": "VNQ",
+        "weight_bps": 1000
+      },
+      {
+        "symbol": "VTI",
+        "weight_bps": 3500
+      },
+      {
+        "symbol": "VXUS",
+        "weight_bps": 2000
+      }
+    ],
+    "status": "valid"
+  },
+  "transactions": {
+    "older_weeks_omitted": false,
+    "weeks": [
+      {
+        "committed_cents": 0,
+        "count": 3,
+        "paid_cents": null,
+        "roundup_cents": 1275,
+        "rows": [
+          {
+            "date": "2026-03-04",
+            "merchant": "Demo Books",
+            "paid_cents": null,
+            "roundup_cents": 425,
+            "status": "waiting"
+          },
+          {
+            "date": "2026-03-03",
+            "merchant": "Sample Grocer",
+            "paid_cents": 9575,
+            "roundup_cents": 425,
+            "status": "waiting"
+          },
+          {
+            "date": "2026-03-02",
+            "merchant": "Example Fuel",
+            "paid_cents": 9575,
+            "roundup_cents": 425,
+            "status": "waiting"
+          }
+        ],
+        "rows_omitted": 0,
+        "start": "2026-03-02",
+        "week": "2026-W10"
+      },
+      {
+        "committed_cents": 2000,
+        "count": 5,
+        "paid_cents": 45700,
+        "roundup_cents": 4300,
+        "rows": [
+          {
+            "date": "2026-03-01",
+            "merchant": "Corner Bakery Demo",
+            "paid_cents": 9700,
+            "roundup_cents": 300,
+            "status": "waiting"
+          },
+          {
+            "date": "2026-02-26",
+            "merchant": "Corner Bakery Demo",
+            "paid_cents": 9000,
+            "roundup_cents": 1000,
+            "status": "waiting"
+          },
+          {
+            "date": "2026-02-25",
+            "merchant": "Demo Books",
+            "paid_cents": 9000,
+            "roundup_cents": 1000,
+            "status": "waiting"
+          },
+          {
+            "date": "2026-02-24",
+            "merchant": "Sample Grocer",
+            "paid_cents": 9000,
+            "roundup_cents": 1000,
+            "status": "committed"
+          },
+          {
+            "date": "2026-02-23",
+            "merchant": "Example Fuel",
+            "paid_cents": 9000,
+            "roundup_cents": 1000,
+            "status": "committed"
+          }
+        ],
+        "rows_omitted": 0,
+        "start": "2026-02-23",
+        "week": "2026-W09"
+      },
+      {
+        "committed_cents": 4000,
+        "count": 4,
+        "paid_cents": 36000,
+        "roundup_cents": 4000,
+        "rows": [
+          {
+            "date": "2026-02-19",
+            "merchant": "Corner Bakery Demo",
+            "paid_cents": 9000,
+            "roundup_cents": 1000,
+            "status": "committed"
+          },
+          {
+            "date": "2026-02-18",
+            "merchant": "Demo Books",
+            "paid_cents": 9000,
+            "roundup_cents": 1000,
+            "status": "committed"
+          },
+          {
+            "date": "2026-02-17",
+            "merchant": "Sample Grocer",
+            "paid_cents": 9000,
+            "roundup_cents": 1000,
+            "status": "committed"
+          },
+          {
+            "date": "2026-02-16",
+            "merchant": "Example Fuel",
+            "paid_cents": 9000,
+            "roundup_cents": 1000,
+            "status": "committed"
+          }
+        ],
+        "rows_omitted": 0,
+        "start": "2026-02-16",
+        "week": "2026-W08"
+      },
+      {
+        "committed_cents": 4000,
+        "count": 4,
+        "paid_cents": 36000,
+        "roundup_cents": 4000,
+        "rows": [
+          {
+            "date": "2026-02-12",
+            "merchant": "Corner Bakery Demo",
+            "paid_cents": 9000,
+            "roundup_cents": 1000,
+            "status": "committed"
+          },
+          {
+            "date": "2026-02-11",
+            "merchant": "Demo Books",
+            "paid_cents": 9000,
+            "roundup_cents": 1000,
+            "status": "committed"
+          },
+          {
+            "date": "2026-02-10",
+            "merchant": "Sample Grocer",
+            "paid_cents": 9000,
+            "roundup_cents": 1000,
+            "status": "committed"
+          },
+          {
+            "date": "2026-02-09",
+            "merchant": "Example Fuel",
+            "paid_cents": 9000,
+            "roundup_cents": 1000,
+            "status": "committed"
+          }
+        ],
+        "rows_omitted": 0,
+        "start": "2026-02-09",
+        "week": "2026-W07"
+      }
+    ]
+  },
+  "valuation": {
+    "day": "2026-03-04",
+    "populations_match": null
+  }
+}
