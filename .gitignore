@@ -22,6 +22,7 @@ plaid/
 state/
 ledger.jsonl
 *.sqlite3
+server/dev-state/
 *.sqlite3-wal
 *.sqlite3-shm
 go_live.json

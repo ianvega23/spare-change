@@ -59,6 +59,17 @@ if ALPACA_ENV not in ("paper", "live"):
 if ALPACA_CLIENT_ID and not DEV and not ALPACA_REDIRECT_URI.startswith("https://"):
     raise ImproperlyConfigured("SPARE_ALPACA_REDIRECT_URI must be an https:// address")
 
+# Plaid (Trial plan = production), docs/adr/0012. Empty client id means "not set up yet".
+PLAID_CLIENT_ID = os.environ.get("SPARE_PLAID_CLIENT_ID", "")
+PLAID_SECRET = os.environ.get("SPARE_PLAID_SECRET", "")
+PLAID_ENV = os.environ.get("SPARE_PLAID_ENV", "sandbox" if DEV else "production")
+if PLAID_ENV not in ("sandbox", "production"):
+    raise ImproperlyConfigured("SPARE_PLAID_ENV must be sandbox or production")
+
+# The money records: a folder in the same format spare/core reads and writes (ledger.jsonl, targets.json,
+# config.toml, ...), so the existing round-up, buy and snapshot code runs on it unchanged.
+STATE_DIR = _env("SPARE_STATE_DIR", str(BASE_DIR / "dev-state"))
+
 INSTALLED_APPS = [
     "django.contrib.auth",
     "django.contrib.contenttypes",

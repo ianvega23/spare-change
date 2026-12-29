@@ -250,9 +250,13 @@ class Settings(TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("refusing to start", r.stderr)
 
-    def test_production_needs_a_database_path(self):
-        r = self.run_check(SPARE_SECRET_KEY="k" * 50, SPARE_TOKEN_KEY=crypto.new_key(), SPARE_ACCESS_TEAM_DOMAIN="t.x",
-                           SPARE_ACCESS_AUD="a", SPARE_ACCESS_EMAIL="o@x.com")
+    def test_production_needs_state_and_database_paths(self):
+        base = dict(SPARE_SECRET_KEY="k" * 50, SPARE_TOKEN_KEY=crypto.new_key(), SPARE_ACCESS_TEAM_DOMAIN="t.x",
+                    SPARE_ACCESS_AUD="a", SPARE_ACCESS_EMAIL="o@x.com")
+        r = self.run_check(**base)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("SPARE_STATE_DIR is not set", r.stderr)
+        r = self.run_check(**base, SPARE_STATE_DIR="/srv/spare/state")
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("SPARE_DB_PATH is not set", r.stderr)
 
