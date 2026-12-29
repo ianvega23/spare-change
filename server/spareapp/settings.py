@@ -70,6 +70,15 @@ if PLAID_ENV not in ("sandbox", "production"):
 # config.toml, ...), so the existing round-up, buy and snapshot code runs on it unchanged.
 STATE_DIR = _env("SPARE_STATE_DIR", str(BASE_DIR / "dev-state"))
 
+# Optional email after every buy run and on failures. Without SPARE_SMTP_HOST nothing is sent.
+SMTP_HOST = os.environ.get("SPARE_SMTP_HOST", "")
+SMTP_PORT = int(os.environ.get("SPARE_SMTP_PORT", "587"))
+SMTP_USER = os.environ.get("SPARE_SMTP_USER", "")
+SMTP_PASSWORD = os.environ.get("SPARE_SMTP_PASSWORD", "")
+SMTP_FROM = os.environ.get("SPARE_SMTP_FROM", "")
+SMTP_TO = os.environ.get("SPARE_SMTP_TO", "")
+MIN_DRY_RUNS_BEFORE_LIVE = 2
+
 INSTALLED_APPS = [
     "django.contrib.auth",
     "django.contrib.contenttypes",

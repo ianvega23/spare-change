@@ -34,3 +34,9 @@ class AuditEvent(models.Model):
 
     class Meta:
         ordering = ["-at"]
+
+
+class TradingSwitch(models.Model):
+    """A single row: whether the weekly buy may place real orders. Off until the owner turns it on with a code."""
+    live = models.BooleanField(default=False)
+    changed_at = models.DateTimeField(null=True)

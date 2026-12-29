@@ -1,0 +1,44 @@
+{% extends "web/base.html" %}
+{% block title %}Buy{% endblock %}
+{% block main %}
+<div class="page">
+  <div class="page-head">
+    <h1 id="page-title">Weekly buy</h1>
+    <p class="page-sub">On your buy day, the pot is split by your targets and bought as fractional shares, inside the monthly cap and every guardrail.</p>
+  </div>
+  {% if message %}<div class="notice notice-ink" role="status"><div class="notice-body"><p class="notice-title">{{ message }}</p></div></div>{% endif %}
+  <div class="stats" role="group" aria-label="Buy status">
+    <div class="sheet stat"><p class="stat-label">Orders</p><p class="stat-value">{% if live %}Live{% else %}Dry run{% endif %}</p><p class="stat-note">{% if live %}Real orders on buy days{% else %}Shows what it would buy; places nothing{% endif %}</p></div>
+    <div class="sheet stat"><p class="stat-label">Running</p><p class="stat-value">{% if paused %}Paused{% else %}On{% endif %}</p><p class="stat-note">{% if paused %}Nothing runs until you resume{% else %}Runs every weekday; buys on your buy day{% endif %}</p></div>
+    <div class="sheet stat"><p class="stat-label">Dry runs with a plan</p><p class="stat-value">{{ seen }}</p><p class="stat-note">{{ need }} needed before live</p></div>
+  </div>
+  <section class="sheet">
+    <h2>Controls</h2>
+    <div class="cmd-row">
+      <form method="post" action="/buy/run">{% csrf_token %}<button class="btn" type="submit">Run now</button></form>
+      <form method="post" action="/buy/pause">{% csrf_token %}<input type="hidden" name="paused" value="{% if paused %}0{% else %}1{% endif %}"><button class="btn btn-small" type="submit">{% if paused %}Resume{% else %}Pause{% endif %}</button></form>
+    </div>
+    <p class="muted">Run now does the same as the daily run. In dry run it places nothing.</p>
+  </section>
+  <section class="sheet">
+    <h2>Real orders</h2>
+    {% if live %}
+      <p>Real orders are on. Switch back to dry run at any time.</p>
+      <form method="post" action="/buy/live">{% csrf_token %}<input type="hidden" name="live" value="0"><button class="btn btn-small" type="submit">Switch to dry run</button></form>
+    {% elif blockers %}
+      <p>Real orders stay off until:</p>
+      <ul class="issues">{% for b in blockers %}<li>{{ b }}</li>{% endfor %}</ul>
+    {% else %}
+      <p>Everything is ready. Turning on real orders needs a code from your authenticator app.</p>
+      <form method="post" action="/buy/live">{% csrf_token %}<input type="hidden" name="live" value="1">
+        <p><label for="code">Authenticator code</label><br><input class="pct-field" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" required></p>
+        <p><button class="btn" type="submit">Turn on real orders</button></p></form>
+    {% endif %}
+  </section>
+  <section class="sheet">
+    <h2>Recent runs</h2>
+    <ul class="rows">{% for e in events %}<li><span class="row-main"><span>{{ e.kind }}</span>{% if e.detail %}<span class="note">{{ e.detail }}</span>{% endif %}</span><span class="muted row-side">{{ e.at|date:"j M Y, H:i" }} UTC</span></li>{% empty %}<li>Nothing yet</li>{% endfor %}</ul>
+  </section>
+  <p><a href="/">Home</a></p>
+</div>
+{% endblock %}
