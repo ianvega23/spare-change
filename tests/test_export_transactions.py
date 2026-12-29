@@ -99,11 +99,11 @@ class SchemaRules(unittest.TestCase):
         fn(snap["transactions"])
         return snap
 
-    def test_goldens_are_minor_one_and_valid(self):
-        self.assertEqual(schema.SCHEMA_MINOR, 1)
+    def test_goldens_are_minor_two_and_valid(self):
+        self.assertEqual(schema.SCHEMA_MINOR, 2)
         for name in ("healthy", "stale", "paused", "dry_run", "relink", "transactions", "empty"):
             snap = load(name)
-            self.assertEqual(snap["schema_minor"], 1, name)
+            self.assertEqual(snap["schema_minor"], 2, name)
             self.assertEqual(schema.validate(snap), [], name)
         self.assertEqual(load("empty")["transactions"], {"weeks": [], "older_weeks_omitted": False})
 
@@ -113,12 +113,14 @@ class SchemaRules(unittest.TestCase):
         for path in [p for p in snap["reasons"] if p.startswith("transactions.")]:
             del snap["reasons"][path]
         self.assertEqual(schema.validate(snap), [])
+        del snap["target_rules"]  # minor 2's key: also absent from a minor-0 producer
         snap["schema_minor"] = 0
         self.assertEqual(schema.validate(snap), [])  # a minor-0 producer: key absent is fine
         snap = load()
+        del snap["target_rules"]
         snap["schema_minor"] = 0
         self.rejects(snap, "transactions")
-        self.rejects(self.edit(lambda t: None) | {"schema_minor": 2}, "schema_minor")
+        self.rejects(self.edit(lambda t: None) | {"schema_minor": 3}, "schema_minor")
 
     def test_unknown_and_missing_keys(self):
         self.rejects(self.edit(lambda t: t.update(extra=1)), "extra")
@@ -473,8 +475,8 @@ class Exporter(eb.Base):
         code, out, err = eb.run(["--schema"])
         self.assertEqual((code, err), (0, ""))
         info = json.loads(out)
-        self.assertEqual(info["schema_minor"], 1)
-        self.assertEqual(info["optional_top_keys"], ["transactions"])
+        self.assertEqual(info["schema_minor"], 2)
+        self.assertEqual(info["optional_top_keys"], ["transactions", "target_rules"])
         self.assertEqual(info["enums"]["txn_statuses"], ["committed", "waiting"])
         self.assertIn("transactions.rows.merchant", info["nullable"])
 

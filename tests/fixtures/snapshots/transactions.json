@@ -190,7 +190,7 @@
   ],
   "roundups_since_last_buy_cents": 1575,
   "roundups_week_cents": 1275,
-  "schema_minor": 1,
+  "schema_minor": 2,
   "schema_version": 1,
   "shadow": {
     "comparison_enabled": false,
@@ -199,6 +199,28 @@
   },
   "state_commit": null,
   "state_source": "fixture",
+  "target_rules": {
+    "allowed": [
+      "BND",
+      "BNDX",
+      "GLDM",
+      "SCHD",
+      "SGOV",
+      "VB",
+      "VEA",
+      "VNQ",
+      "VOO",
+      "VTI",
+      "VTIP",
+      "VTV",
+      "VUG",
+      "VWO",
+      "VXUS"
+    ],
+    "max_etf_bps": 3500,
+    "min_holdings": 5,
+    "stocks_enabled": false
+  },
   "targets": {
     "items": [
       {

@@ -129,6 +129,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("eval", help="allocator evals: offline by default, --live for the real model")
     sub.add_parser("setup", help="guided first-time setup: config, GitHub environments and secrets")
     sub.add_parser("snapshot", help="export a read-only JSON snapshot of the state for the website")
+    sub.add_parser("targets", help="check a starting allocation against the guardrails (read-only)")
     p = sub.add_parser("fixtures", help="write a synthetic state directory (demo and test data)")
     p.add_argument("--out", required=True, help="directory to create (must be empty or new)")
     p.add_argument("--scenario", required=True, help="healthy, empty, stale, paused, dry_run, relink or transactions")
@@ -141,6 +142,9 @@ def main(argv: list[str] | None = None) -> int:
     if raw[:1] == ["setup"]:  # its own flags, parsed by spare.setup
         from . import setup
         return setup.main(raw[1:])
+    if raw[:1] == ["targets"]:  # its own flags and JSON-only errors, parsed by spare.targets_cli
+        from . import targets_cli
+        return targets_cli.main(raw[1:])
     if raw[:1] == ["snapshot"]:  # its own flags and JSON-only errors, parsed by spare.export.build
         from .export import build
         return build.main(raw[1:])

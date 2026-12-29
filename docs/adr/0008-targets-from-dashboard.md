@@ -17,12 +17,14 @@ deferred. `guard.classify` treats a first allocation as "big", so it would norma
   requires). The CLI converts `bps / 10000` at the boundary.
 - **`spare targets check`** (read-only):
   - Input is JSON on stdin, at most 2 KB: `{"weights_bps": {"VTI": 3500, ...}}`. Shape is pre-validated:
-    symbol pattern, at most 50 entries, integer 1..10000, multiple of 100, sum exactly 10000.
+    symbol pattern, at most 50 entries, integer 0..10000. Positive, multiple of 100 and sum exactly 10000
+    are answered as error codes (see "Built" below).
   - Limits come from `config.toml` on the already-fetched `--state-ref`. No network call. An invalid
     config exits with `config_invalid`.
   - Output is `{"ok": bool, "errors": [{"code": enum, "symbol": sym|null}]}`, at most 10 errors. Enum:
     `over_etf_cap, too_few_holdings, not_allowed, not_whole_percent, sum_not_100, stocks_disabled,
-    weight_not_positive, other`. A test drives every branch of `guard.validate_targets` and asserts none
+    over_stock_cap, stocks_total_over_cap, weight_not_positive, other`. (The two stock-cap codes were added
+    while building it: guard has those branches too, and none may map to `other`.) A test drives every branch of `guard.validate_targets` and asserts none
     maps to `other`, so wording drift in guard fails the build.
 - **Bridge:** `POST /api/targets/check` uses the same machinery as the exporter: fixed argv, `shell=False`,
   scrubbed environment, 10 s timeout, stdin from the validated body, 4 KB stdout cap, single flight and at
@@ -50,6 +52,18 @@ deferred. `guard.classify` treats a first allocation as "big", so it would norma
   the Sunday brain may auto-apply a small change (10 points or less) under the existing rules.
 - After seeding the normal flow applies: `classify` and the 10-point and weekly rules in `guard`, with the
   first allocation counted as big.
+
+## Built (phase 1, `spare targets check`)
+
+- Flags: `check --state-dir DIR` or `check --state-ref REF --repo PATH --expected-remote owner/repo`. There
+  is no `--fetch`.
+- The answer is always exit 0 on stdout. Other failures print `{"error": code}` on stderr: `usage` and
+  `bad_input` exit 2, `config_invalid`, `state_unreadable` and `state_empty` exit 3, `remote_mismatch` 4,
+  `self_validation_failed` 5, `git_unavailable` and `fetch_failed` 6. A closed output pipe exits 1.
+- `target_rules` is left out of the snapshot when a limit would not fit the schema exactly (more than 50
+  ETFs, a `min_holdings` that is not an integer from 5 to 50, a cap that is not whole basis points).
+- Shape rules (pattern, at most 50 entries, integer 0..10000) are `bad_input`. Value rules (positive,
+  multiple of 100, sum exactly 10000) are answered as error codes, so the page can say which row is wrong.
 
 ## Rejected
 

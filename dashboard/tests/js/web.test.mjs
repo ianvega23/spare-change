@@ -772,7 +772,7 @@ test("setup health: versions, commit, human field names, broker name, never the 
   snap.account_alias = "abcdef0123456789abcdef";
   snap.state_commit = "a".repeat(40);
   const s = text(R.renderHealth(snap, env(snap), NOW));
-  assert.match(s, /Snapshot schema1\.1/);
+  assert.match(s, /Snapshot schema1\.2/);
   assert.match(s, /spare-change 0\.1\.0/);
   assert.match(s, /a{40}/);
   assert.doesNotMatch(s, /Present/);
