@@ -211,13 +211,20 @@ class OddAnswers(Connect):
 
 
 class ReadOnly(TestCase):
-    def test_the_app_has_no_order_path_yet(self):
+    def test_only_the_buy_job_can_order_and_only_through_the_live_switch(self):
         from pathlib import Path
         web = Path(__file__).resolve().parents[1]
         for path in web.rglob("*.py"):
             if "tests" in path.parts:
                 continue
-            self.assertNotIn("submit_notional_buy", path.read_text(encoding="utf-8"), path)
+            text = path.read_text(encoding="utf-8")
+            if path.name == "buy.py":
+                self.assertRegex(text, r"if not live:\n\s+broker = NoOrders\(broker\)")
+                self.assertEqual(text.count("AlpacaBroker("), 1)
+                continue
+            self.assertNotIn("submit_notional_buy", text, path)
+            if path.name != "alpaca.py":
+                self.assertNotIn("AlpacaBroker(", text, path)
         self.assertFalse(hasattr(alpaca.ReadOnlyAlpaca("tok", "paper"), "submit_notional_buy"))
 
 

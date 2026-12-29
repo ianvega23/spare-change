@@ -47,3 +47,13 @@ plan's real banks; dev defaults to `sandbox`, Plaid's test bank: user `user_good
 page at `/bank/` opens Plaid Link; Sync now (or `python manage.py sync_bank`, which the daily timer runs) records
 new posted purchases as round-ups in `SPARE_STATE_DIR`. Unlink revokes the token at Plaid.
 
+## Weekly buy (phase 5)
+
+`/buy/` shows whether orders are live or a dry run, with Run now, Pause and the real-orders switch.
+`python manage.py run_buy` (the weekday timer) collects round-ups and, on your buy day, splits the pot by your
+targets with `spare.core.invest.run`: the monthly cap, every guardrail, deterministic order ids, no retried orders.
+It is a dry run (nothing placed) until you turn on real orders, which needs a live Alpaca connection, a linked
+bank, valid targets, at least two dry runs that showed a plan, and a code from your authenticator app.
+Optional email: `SPARE_SMTP_HOST`, `SPARE_SMTP_PORT`, `SPARE_SMTP_USER`, `SPARE_SMTP_PASSWORD`, `SPARE_SMTP_FROM`,
+`SPARE_SMTP_TO`.
+

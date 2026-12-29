@@ -146,6 +146,16 @@ wording, Unknown never shown as zero, the ADR 0011 look.
   `Cross-Origin-Opener-Policy: same-origin-allow-popups`, because many banks log in through a popup.
 - **Phase 4: one writer at a time.** Sync now, the daily sync and the weekly buy take a lock on the state folder
   (a thread lock plus an OS file lock), so two of them can never record the same purchase twice.
+- **Phase 5: the live switch is the app's, not config.toml's.** The buy job always runs with
+  `dry_run = not switch.live` and the connected account's environment, whatever `config.toml` says. In a dry run the
+  broker handed to `spare.core.invest.run` is wrapped so it cannot place an order at all. Only `web/buy.py` builds an
+  ordering Alpaca client (a test pins this). Real orders also need: a production (real) Plaid link, dry runs with a
+  plan on at least two different days since Alpaca was connected, and a switch approved (fresh TOTP, same lockout as
+  sign-in) after the current Alpaca and bank connections were made. Any connect, disconnect or unlink turns the
+  switch off. The live decision is read once, inside the state lock.
+- **Open owner decision:** the CLI's go-live gate (`go_live.json`, the two-week paper run of phase 9) is not used
+  by the hosted app; its dry runs on the live account take that role. The owner can choose to connect a paper
+  account first and run it for two weeks before connecting the live one.
 - **Phase 3: Alpaca access stays read-only until phase 5** (`ReadOnlyAlpaca`); the HTTP transport never follows
   redirects.
 

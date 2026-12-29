@@ -247,3 +247,59 @@ def bank_unlink(request):
     request.session["flash"] = "Your bank is unlinked." if removed else "No bank was linked."
     return redirect("bank")
 
+
+# ---------------------------------------------------------------- Weekly buy (phase 5)
+
+from . import buy  # noqa: E402
+
+BUY_KINDS = ("buy_dry_run", "buy_bought", "buy_not_buy_day", "buy_no_targets", "buy_pot_too_small", "buy_cap_reached",
+             "buy_market_closed", "buy_cash_short", "buy_invalid", "buy_failed", "buy_paused", "buy_skipped",
+             "buy_disabled", "live_on", "live_off", "paused", "resumed", "live_switch_refused")
+RUN_MESSAGES = {
+    "dry_run": "Dry run done: see what it would buy below.", "bought": "Orders placed.",
+    "not_buy_day": "Not a buy day. Round-ups were collected.", "no_targets": "No targets yet, so nothing was bought.",
+    "pot_too_small": "The pot is below the minimum order.", "cap_reached": "This month's cap is reached.",
+    "market_closed": "The market is closed right now.", "cash_short": "Not enough cash in Alpaca. Top up first.",
+    "invalid": "Blocked by the guardrails. Nothing was bought.", "paused": "Paused: nothing ran.",
+    "busy": "Another sync or buy is running. Try again in a minute.", "not_connected": "Connect Alpaca and link your bank first.",
+    "alpaca_refused": "Alpaca no longer accepts the connection. Connect again.", "error": "The run failed. Nothing new was bought.",
+    "disabled": "Spare Change is turned off in the settings.",
+}
+
+
+@login_required
+@require_GET
+def buy_page(request):
+    return render(request, "web/buy.html", {
+        "live": buy.is_live(), "paused": buy.paused(), "blockers": buy.live_blockers(),
+        "events": AuditEvent.objects.filter(kind__in=BUY_KINDS)[:15], "message": request.session.pop("flash", None),
+        "need": settings.MIN_DRY_RUNS_BEFORE_LIVE, "seen": buy.dry_runs_with_plan()})
+
+
+@login_required
+@require_POST
+def buy_run(request):
+    result = buy.run()
+    request.session["flash"] = RUN_MESSAGES.get(result["status"], "Done.")
+    return redirect("buy")
+
+
+@login_required
+@require_POST
+def buy_pause(request):
+    buy.set_paused(request.POST.get("paused") == "1")
+    request.session["flash"] = "Paused. Nothing will run until you resume." if buy.paused() else "Resumed."
+    return redirect("buy")
+
+
+@login_required
+@require_POST
+def buy_live(request):
+    if request.POST.get("live") == "1":
+        problem = buy.set_live(request.user, request.POST.get("code", "")[:12])
+        request.session["flash"] = problem or "Real orders are on. The next buy day places real orders."
+    else:
+        buy.set_dry_run()
+        request.session["flash"] = "Back to dry run. No real orders will be placed."
+    return redirect("buy")
+
