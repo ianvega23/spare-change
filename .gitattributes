@@ -1,0 +1,4 @@
+# Files the Linux server runs: always LF, whatever the checkout platform.
+*.sh text eol=lf
+deploy/systemd/* text eol=lf
+deploy/env.example text eol=lf

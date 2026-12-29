@@ -1,0 +1,8 @@
+# /etc/cloudflared/config.yml on the server (only if you run the tunnel from a config file; the dashboard's
+# "cloudflared service install <token>" command does the same without this file).
+tunnel: <tunnel-id>
+credentials-file: /etc/cloudflared/<tunnel-id>.json
+ingress:
+  - hostname: spare.example.com
+    service: http://127.0.0.1:8000
+  - service: http_status:404

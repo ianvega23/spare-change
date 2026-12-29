@@ -1,0 +1,10 @@
+[Unit]
+Description=Spare Change: daily round-up sync
+
+[Timer]
+OnCalendar=*-*-* 13:00:00 UTC
+RandomizedDelaySec=600
+Persistent=true
+
+[Install]
+WantedBy=timers.target

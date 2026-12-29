@@ -1,0 +1,9 @@
+[Unit]
+Description=Spare Change: buy job on weekdays, while the US market is open (15:30 UTC is 10:30 or 11:30 New York)
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 15:30:00 UTC
+Persistent=false
+
+[Install]
+WantedBy=timers.target
