@@ -202,7 +202,7 @@ class Headers(TestCase):
                 self.assertIn("frame-ancestors 'none'", r["Content-Security-Policy"])
                 self.assertEqual(r["X-Frame-Options"], "DENY")
                 self.assertEqual(r["X-Content-Type-Options"], "nosniff")
-                self.assertEqual(r["Referrer-Policy"], "no-referrer")
+                self.assertEqual(r["Referrer-Policy"], "same-origin")  # not no-referrer: that sends Origin: null and breaks sign-in
 
     def test_only_allowlisted_assets(self):
         c = Client()

@@ -14,18 +14,20 @@ from __future__ import annotations
 
 import json
 import random
+import re
 import time
 import urllib.parse
 from decimal import ROUND_DOWN, Decimal, InvalidOperation
 from typing import Callable
 
-from .broker import BrokerError, DuplicateOrder, Order
+from .broker import BrokerAuthError, BrokerError, DuplicateOrder, Order
 from .http import NetworkError, Response, Transport, header, make_transport
 
 BASE_URLS = {"paper": "https://paper-api.alpaca.markets", "live": "https://api.alpaca.markets"}
 DATA_URL = "https://data.alpaca.markets"  # market data, same host for paper and live
 MAX_GET_ATTEMPTS = 4
 RETRYABLE_STATUSES = frozenset({429, 500, 502, 503, 504})
+_TOKEN_RE = re.compile(r"[A-Za-z0-9._~+/=-]{1,4096}")
 
 
 urllib_transport = make_transport()
@@ -59,21 +61,27 @@ def _error_message(resp: Response) -> str:
 
 
 class AlpacaBroker:
-    def __init__(self, key_id: str, secret_key: str, env: str = "paper", *,
+    def __init__(self, key_id: str = "", secret_key: str = "", env: str = "paper", *,
                  allow_live: bool = False, transport: Transport = urllib_transport,
-                 sleep: Callable[[float], None] = time.sleep):
+                 sleep: Callable[[float], None] = time.sleep, oauth_token: str | None = None):
+        """Sign in with API keys, or with an Alpaca Connect (OAuth) access token: exactly one of the two."""
         if env not in BASE_URLS:
             raise ValueError('env must be "paper" or "live"')
         if env == "live" and not allow_live:
             raise ValueError("live trading is locked until the paper go-live checklist passes")
-        if not key_id or not secret_key:
+        if oauth_token is not None and (key_id or secret_key):
+            raise ValueError("use either Alpaca keys or an OAuth token, not both")
+        if oauth_token is None and (not key_id or not secret_key):
             raise ValueError("Alpaca key id and secret are required")
+        if oauth_token is not None and not _TOKEN_RE.fullmatch(oauth_token):  # RFC 6750 characters only
+            raise ValueError("the Alpaca OAuth token is empty or malformed")
         self.env = env
         self.name = f"alpaca-{env}"
         self.label = "Alpaca"
         self._base = BASE_URLS[env]
-        self._headers = {"APCA-API-KEY-ID": key_id, "APCA-API-SECRET-KEY": secret_key,
-                         "Accept": "application/json", "User-Agent": "spare-change"}
+        auth = ({"Authorization": f"Bearer {oauth_token}"} if oauth_token is not None
+                else {"APCA-API-KEY-ID": key_id, "APCA-API-SECRET-KEY": secret_key})
+        self._headers = {**auth, "Accept": "application/json", "User-Agent": "spare-change"}
         self._transport = transport
         self._sleep = sleep
 
@@ -105,7 +113,7 @@ class AlpacaBroker:
                 self._backoff(attempt, resp)
                 continue
             if resp.status in (401, 403):
-                raise BrokerError(f"Alpaca refused the keys ({_error_message(resp)})")
+                raise BrokerAuthError(f"Alpaca refused the keys ({_error_message(resp)})")
             raise BrokerError(f"GET {path} failed ({_error_message(resp)})")
         raise BrokerError(f"GET {path} failed")  # pragma: no cover
 
@@ -167,6 +175,8 @@ class AlpacaBroker:
             if existing is not None:
                 return existing
             raise BrokerError(f"order for {symbol} may not have been placed; the next run will check")
+        if resp.status == 401:
+            raise BrokerAuthError(f"Alpaca refused the credentials for the {symbol} order; nothing was placed")
         if resp.status == 403:
             raise BrokerError(f"not enough buying power for {symbol} ({_error_message(resp)})")
         raise BrokerError(f"order for {symbol} was refused ({_error_message(resp)})")

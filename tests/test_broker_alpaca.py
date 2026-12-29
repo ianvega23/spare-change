@@ -70,6 +70,37 @@ class AlpacaTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             AlpacaBroker("", SECRET)
 
+    def test_oauth_token_mode(self):
+        from spare.core.broker import BrokerAuthError
+        tok = "oauth-token-value-123"
+        b = AlpacaBroker(oauth_token=tok, env="live", allow_live=True, transport=self.t, sleep=lambda s: None)
+        self.t.on("GET", "/v2/account", (200, {"status": "ACTIVE", "cash": "12.34"}))
+        self.assertEqual(b.cash_cents(), 1234)
+        headers = self.t.calls[-1][2]
+        self.assertEqual(headers["Authorization"], f"Bearer {tok}")
+        self.assertNotIn("APCA-API-KEY-ID", headers)
+        self.assertTrue(self.t.calls[-1][1].startswith("https://api.alpaca.markets/"))
+        self.assertNotIn(tok, repr(b))
+        self.t.on("GET", "/v2/account", (401, {"message": "unauthorized"}))
+        with self.assertRaises(BrokerAuthError) as e:
+            b.account()
+        self.assertNotIn(tok, str(e.exception))
+        with self.assertRaises(ValueError):
+            AlpacaBroker(oauth_token=tok, env="live")  # live still needs allow_live
+        for bad in ("", "a b", "a\nb"):
+            with self.assertRaises(ValueError):
+                AlpacaBroker(oauth_token=bad)
+        with self.assertRaises(ValueError):
+            AlpacaBroker(KEY, SECRET, oauth_token=tok)
+
+    def test_order_with_a_refused_token_is_an_auth_error_and_not_looked_up(self):
+        from spare.core.broker import BrokerAuthError
+        b = AlpacaBroker(oauth_token="tok", transport=self.t, sleep=lambda s: None)
+        self.t.on("POST", "/v2/orders", (401, {"message": "unauthorized"}))
+        with self.assertRaises(BrokerAuthError):
+            b.submit_notional_buy("VTI", 500, "cid-1", "2026-03-02")
+        self.assertEqual([c[0] for c in self.t.calls], ["POST"])
+
     def test_keys_never_in_repr_or_errors(self):
         self.assertNotIn(SECRET, repr(self.b))
         self.t.on("GET", "/v2/account", (401, {"message": "unauthorized"}))

@@ -26,11 +26,21 @@ class NetworkError(Exception):
 Transport = Callable[[str, str, dict, "bytes | None"], Response]
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never follow a redirect: urllib would copy Authorization and key headers to the new host. A 3xx comes
+    back to the caller as an ordinary non-200 Response, which every adapter treats as a failure."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def make_transport(context: ssl.SSLContext | None = None, timeout: float = TIMEOUT_SECONDS) -> Transport:
+    opener = urllib.request.build_opener(_NoRedirect(), urllib.request.HTTPSHandler(context=context))
+
     def transport(method: str, url: str, headers: dict, body: bytes | None) -> Response:
         req = urllib.request.Request(url, data=body, headers=headers, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=timeout, context=context) as r:
+            with opener.open(req, timeout=timeout) as r:
                 return Response(r.status, r.read(), dict(r.headers))
         except urllib.error.HTTPError as e:
             return Response(e.code, e.read() or b"", dict(e.headers or {}))

@@ -9,6 +9,10 @@ class BrokerError(Exception):
     """The broker refused a request or couldn't be reached. Never retried blindly for orders."""
 
 
+class BrokerAuthError(BrokerError):
+    """The broker refused the credentials (keys or an OAuth token): reconnect, never retry."""
+
+
 class DuplicateOrder(BrokerError):
     """The broker already has an order with this client_order_id."""
 
