@@ -304,7 +304,7 @@ class BridgeCacheTests(unittest.TestCase):
         contracts = helpers.ROOT / "contract"
         self.assertNotIn("transactions", self.b.get()["snapshot"])  # the minimal stub has none: optional
         want = json.loads((contracts / "transactions.json").read_text(encoding="utf-8"))
-        self.assertEqual(want["schema_minor"], 1)
+        self.assertEqual(want["schema_minor"], 2)
         helpers.set_mode(self.cfg.spare_path, "ok", golden=str(contracts / "transactions.json"))
         self.now += 11
         env = self.b.get(force=True)

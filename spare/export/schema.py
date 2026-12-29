@@ -18,7 +18,7 @@ from . import codes
 from .merchant import MERCHANT_PATTERN
 
 SCHEMA_VERSION = 1  # major: bumped when a required field is added, removed or changes meaning
-SCHEMA_MINOR = 1    # bumped when an optional field is added (1: the `transactions` key, docs/adr/0007)
+SCHEMA_MINOR = 2    # bumped when an optional field is added (1: `transactions`, ADR 0007; 2: `target_rules`, ADR 0008)
 SUPPORTED_MAJORS = (1,)
 PRODUCER_NAME = "spare-change"
 
@@ -84,7 +84,8 @@ TOP_KEYS = ("schema_version", "schema_minor", "generated_at", "as_of", "producer
             "invested_month_cents", "month_room_cents", "invested_total_cents", "cash_cents",
             "cash_as_of", "next_buy", "targets", "holdings", "valuation", "shadow", "recent_buys",
             "alerts", "proposals", "last_run", "freshness", "bank", "execution_state")
-OPTIONAL_TOP_KEYS = ("transactions",)  # added in minor 1; absent when the producer's minor is 0
+OPTIONAL_TOP_KEYS = ("transactions", "target_rules")  # added in minors 1 and 2; absent from older producers
+MAX_ALLOWED_SYMBOLS = 50
 
 
 def _reject_constant(name):
@@ -276,6 +277,10 @@ class _Validator:
             if minor == 0:
                 self.err("transactions", "needs schema_minor 1 or higher")
             self.transactions(g("transactions"))
+        if "target_rules" in s:
+            if type(minor) is int and minor < 2:
+                self.err("target_rules", "needs schema_minor 2 or higher")
+            self.target_rules(g("target_rules"))
 
         self.blocker_rules(nb, cfg, tg, g("pot_cents"), g("month_room_cents"))
         self.estimate_rules(nb, g("pot_cents"), g("month_room_cents"), cfg)
@@ -538,6 +543,24 @@ class _Validator:
         self.nullable("bank.last_reconciliation_at", v.get("last_reconciliation_at"), self.stamp)
         self.nullable("bank.workflow_run_id", v.get("workflow_run_id"),
                       lambda p, x: self.integer(p, x, 1, 10 ** 15))
+
+    # ---- target rules (minor 2, docs/adr/0008) ------------------------------------------------
+
+    def target_rules(self, v):
+        v = self.obj("target_rules", v, ("allowed", "min_holdings", "max_etf_bps", "stocks_enabled"))
+        if v is None:
+            return
+        allowed = self.array("target_rules.allowed", v.get("allowed"), MAX_ALLOWED_SYMBOLS)
+        seen = []
+        for i, sym in enumerate(allowed):
+            sym = self.pattern(f"target_rules.allowed[{i}]", sym, _SYMBOL, "a ticker symbol")
+            if sym:
+                seen.append(sym)
+        if seen != sorted(set(seen)):
+            self.err("target_rules.allowed", "symbols must be sorted and unique")
+        self.integer("target_rules.min_holdings", v.get("min_holdings"), 5, MAX_ALLOWED_SYMBOLS)
+        self.integer("target_rules.max_etf_bps", v.get("max_etf_bps"), 1, 3_500)
+        self.boolean("target_rules.stocks_enabled", v.get("stocks_enabled"))
 
     # ---- transactions (minor 1, docs/adr/0007) ------------------------------------------------
 

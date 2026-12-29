@@ -3,7 +3,8 @@
 The only contract between spare-change (which does every calculation) and the local dashboard
 (which does none). Code: `spare/export/schema.py` (`validate`) and `spare/export/codes.py`
 (enums). Golden files: `tests/fixtures/snapshots/`. Version: `schema_version` 1,
-`schema_minor` 1 (minor 1 adds the optional `transactions` key, ADR 0007).
+`schema_minor` 2 (minor 1 adds the optional `transactions` key, ADR 0007; minor 2 adds the optional
+`target_rules` key, ADR 0008).
 
 ## Rules
 
@@ -14,8 +15,9 @@ The only contract between spare-change (which does every calculation) and the lo
   `Infinity` and any integer above 2^53 (JavaScript cannot hold it exactly). `validate` also
   rejects such integers and any float, so a hand-built dict cannot slip them through.
 - Dates `YYYY-MM-DD`. Timestamps UTC, to the second, `YYYY-MM-DDTHH:MM:SSZ`.
-- Every key is always present, except one: `transactions` (minor 1) is optional. A consumer treats it as
-  absent when the producer's `schema_minor` is 0; the validator rejects it when `schema_minor` is 0.
+- Every key is always present, except two: `transactions` (minor 1) and `target_rules` (minor 2) are
+  optional. A consumer treats each as absent when the producer's `schema_minor` is older; the validator
+  rejects `transactions` when `schema_minor` is 0 and `target_rules` when it is below 2.
 - **Null vs zero.** `0` means "the source exists and sums to zero". Anything unknown, missing or
   not yet built is `null`, and every null leaf has a code in `reasons["<dotted.path>"]`:
   `not_available_yet`, `no_data`, `not_applicable`, `unreadable`. A reason for a field that is not
@@ -51,7 +53,7 @@ The only contract between spare-change (which does every calculation) and the lo
 | Field | Type | Rule | Availability |
 |---|---|---|---|
 | schema_version | int | must be 1 | now |
-| schema_minor | int | 0 to current minor (1) | now |
+| schema_minor | int | 0 to current minor (2) | now |
 | generated_at | timestamp | | now |
 | as_of | date | the day the numbers describe | now |
 | producer | {name, version, commit} | name `spare-change`; version `x.y.z`; commit 40-hex or null | now |
@@ -103,7 +105,21 @@ The only contract between spare-change (which does every calculation) and the lo
 | bank.last_sync_at, last_reconciliation_at | timestamp or null | | after 3.4 |
 | bank.workflow_run_id | int or null | | after 3.4 |
 | transactions | object, optional | minor 1. `{weeks, older_weeks_omitted}`; see "Transactions" below | now |
+| target_rules | object, optional | minor 2. `{allowed, min_holdings, max_etf_bps, stocks_enabled}`; see "Target rules" below | now |
 | execution_state | enum or null | idle, pending_submission, awaiting_reconciliation, partially_completed, outcome_unknown, completed. Null until 3.2; **never render null as idle** | after 3.2 |
+
+## Target rules (minor 2, docs/adr/0008)
+
+What a starting allocation must satisfy, so the Targets page can show the choices before anyone types.
+Derived from the same `Universe` and config limits `guard.validate_targets` uses; the site never decides
+with them, it only displays them. `spare targets check` is still the only judge.
+
+- `allowed`: the allowlisted ETF symbols, sorted, unique, at most 50.
+- `min_holdings`: int, 5 to 50. `max_etf_bps`: int, 1 to 3500 (the hard cap is 35%).
+- `stocks_enabled`: bool (individual stocks are not listed in `allowed`).
+
+Written only when `config.toml` is valid. With an invalid config the limits are unknown and the key is
+absent.
 
 ## Transactions (minor 1, docs/adr/0007)
 

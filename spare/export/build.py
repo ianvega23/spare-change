@@ -336,6 +336,22 @@ def _alert_code(event: dict) -> str:
     return "other"
 
 
+def target_rules(universe: guard.Universe, limits: guard.Limits) -> dict | None:
+    """What a starting allocation must satisfy (docs/adr/0008), from the same Universe and Limits guard uses.
+
+    None when a value would not fit the schema exactly (more than 50 ETFs, a non-integer or out-of-range
+    min_holdings, a cap that is not whole basis points): the key is then left out rather than shown wrong,
+    and the snapshot itself still exports. `spare targets check` uses the full limits either way."""
+    allowed = sorted(universe.etfs)
+    bps = Decimal(repr(limits.max_etf_weight)) * 10_000
+    if (len(allowed) > schema.MAX_ALLOWED_SYMBOLS or type(limits.min_holdings) is not int
+            or not 5 <= limits.min_holdings <= schema.MAX_ALLOWED_SYMBOLS
+            or bps != bps.to_integral_value() or not 1 <= bps <= 3_500 or type(limits.allow_stocks) is not bool):
+        return None
+    return {"allowed": allowed, "min_holdings": limits.min_holdings, "max_etf_bps": int(bps),
+            "stocks_enabled": limits.allow_stocks}
+
+
 def _bps(part: int, whole: int) -> int:
     return (part * 20_000 + whole) // (2 * whole)  # half up, integers only
 
@@ -509,7 +525,7 @@ def build_snapshot(files: reader.StateFiles, *, as_of: date, now: datetime, sour
 
     generated = (f"{as_of.isoformat()}{FIXTURE_TIME}" if source == "fixture"
                  else now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
-    return {
+    snapshot = {
         "schema_version": schema.SCHEMA_VERSION,
         "schema_minor": schema.SCHEMA_MINOR,
         "generated_at": generated,
@@ -548,6 +564,10 @@ def build_snapshot(files: reader.StateFiles, *, as_of: date, now: datetime, sour
         "execution_state": None,
         "transactions": transactions,
     }
+    rules = target_rules(universe, limits) if cfg else None  # no valid config: the limits are unknown
+    if rules is not None:
+        snapshot["target_rules"] = rules
+    return snapshot
 
 
 # ---- the command ----------------------------------------------------------------------------------------
