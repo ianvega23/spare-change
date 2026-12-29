@@ -7,13 +7,15 @@ export function lookup(map, key, fallback = null) {
   return typeof key === "string" && Object.prototype.hasOwnProperty.call(map, key) ? map[key] : fallback;
 }
 
-export const CAVEAT = "Totals are recorded round-ups and committed orders, not verified fills.";
+export const CAVEAT = "Totals are recorded round-ups and orders placed, not confirmed fills.";
 
+// Status marks: a word plus one shape, never a filled pill. Tones: positive (green ink), ink, muted, warn, danger.
+// Modes are ink marks with distinct shapes; only an unknown mode is amber.
 export const MODES = {
-  demo: { label: "Demo", shape: "diamond", tone: "info", note: "Sample data from the demo fixtures, not your accounts." },
-  dry_run: { label: "Dry run", shape: "ring", tone: "info", note: "Dry run is on." },
-  paper: { label: "Paper", shape: "square", tone: "warn", note: "Paper trading account." },
-  live: { label: "Live", shape: "circle", tone: "danger", note: "Live mode." },
+  demo: { label: "Demo", shape: "diamond", tone: "ink", note: "Sample data from the demo fixtures, not your accounts." },
+  dry_run: { label: "Dry run", shape: "ring", tone: "ink", note: "Dry run is on." },
+  paper: { label: "Paper", shape: "square", tone: "ink", note: "Paper trading account." },
+  live: { label: "Live", shape: "circle", tone: "ink", note: "Live mode." },
 };
 export const MODE_UNKNOWN = { label: "Mode unknown", shape: "triangle", tone: "warn", note: "The snapshot did not report a mode." };
 
@@ -33,7 +35,7 @@ export const BLOCKERS = {
 export const ALERTS = {
   relink: { label: "Bank needs to be linked again", hint: "Relink your bank, then refresh." },
   order_not_ours: { label: "An order in the account was not placed by Spare Change", hint: "Check your broker account." },
-  order_dead_refunded: { label: "An order did not complete and was voided", hint: "" },
+  order_dead_refunded: { label: "An order did not complete and was voided", hint: "Voided money goes back to the pot." },
   cash_short: { label: "Broker cash was too low for a buy", hint: "Add cash to the broker account." },
   guardrail_block: { label: "A buy was blocked by the guardrails", hint: "" },
   other: { label: "Other alert (details are not exported)", hint: "" },
@@ -61,6 +63,7 @@ export const STALE_NEXT = {
   paused: "to resume, change it in your spare-change settings. This site cannot.",
 };
 
+// "Order in progress" (the snapshot's execution_state). null is never idle: the site cannot tell.
 export const EXECUTION_STATES = {
   idle: "Idle",
   pending_submission: "Order pending submission",
@@ -80,14 +83,64 @@ export const NULL_REASONS = {
 // Transaction status: "In an order" means the round-up is covered by a buy order placed (oldest first), not a
 // confirmed fill. Never "invested" or "filled".
 export const TX_STATUS = {
-  committed: { label: "In an order", shape: "circle", tone: "info" },
-  waiting: { label: "Waiting for the next buy", shape: "ring", tone: "neutral" },
+  committed: { label: "In an order", shape: "circle", tone: "positive" },
+  waiting: { label: "Waiting for the next buy", shape: "ring", tone: "muted" },
 };
 export const TX_STATUS_UNKNOWN = { label: "Status unknown", shape: "triangle", tone: "warn" };
 export const TX_LEGEND = "Round-ups are matched to buy orders oldest first. An order placed is not a confirmed fill.";
 
 export const STATE_SOURCES = { git: "Git (state branch)", directory: "Directory", fixture: "Fixture" };
-export const FILL_STATES = { pending: "Pending", filled: "Filled", partial: "Partly filled", canceled: "Canceled", rejected: "Rejected" };
+// The broker's own order state. Owner decision: the screen never says "filled".
+export const FILL_STATES = {
+  pending: "Pending at the broker",
+  filled: "Completed at the broker",
+  partial: "Partly completed at the broker",
+  canceled: "Canceled at the broker",
+  rejected: "Rejected by the broker",
+};
+
+// Human names for the snapshot's nullable field paths (Setup, "Unavailable fields"). Anything else: "Other field".
+export const FIELD_LABELS = {
+  state_commit: "State commit",
+  mode: "Mode",
+  account_alias: "Account alias",
+  "config.enabled": "Config: enabled",
+  "config.dry_run": "Config: dry run",
+  "config.multiplier": "Config: round-up multiplier",
+  "config.buy_weekday": "Config: buy day",
+  "config.monthly_cap_cents": "Config: monthly cap",
+  "config.broker": "Config: broker",
+  "config.bank": "Config: bank",
+  "config.alpaca_env": "Config: Alpaca account type",
+  "config.live_unlocked": "Config: live trading unlocked",
+  month_room_cents: "Room left this month",
+  cash_cents: "Broker cash",
+  cash_as_of: "Broker cash, time reported",
+  "next_buy.date": "Next buy: date",
+  "next_buy.estimate_cents": "Next buy: estimate",
+  "holdings.committed_bps": "Holdings: share of placed",
+  "holdings.target_bps": "Holdings: target",
+  "holdings.market_value_cents": "Holdings: market value",
+  "valuation.day": "Valuation day",
+  "valuation.populations_match": "Positions match the broker",
+  "shadow.value_cents": "Same money in VTI: value",
+  "recent_buys.fill_state": "Buys: state at the broker",
+  "proposals.pending_count": "Proposals waiting",
+  "last_run.day": "Last check: day",
+  "last_run.at": "Last check: time",
+  "last_run.status": "Last check: status",
+  "last_run.ok": "Last check: result",
+  "last_run.age_days": "Last check: age",
+  "bank.status": "Bank link status",
+  "bank.last_sync_at": "Bank: last sync",
+  "bank.last_reconciliation_at": "Bank: last reconciliation",
+  "bank.workflow_run_id": "Bank: workflow run",
+  execution_state: "Order in progress",
+  "transactions.weeks.paid_cents": "Purchases: week total paid",
+  "transactions.rows.paid_cents": "Purchases: amount paid",
+  "transactions.rows.merchant": "Purchases: store",
+};
+export const FIELD_OTHER = "Other field";
 
 // Bridge error codes -> what happened and what to do. `code` is the site's code, or the exporter's detail code.
 export const ERRORS = {
@@ -190,7 +243,7 @@ export const CONNECT_STEPS = [
     text: "You should see names such as PLAID_ACCESS_TOKEN, APCA_API_KEY_ID and APCA_API_SECRET_KEY, never values.",
     command: CONNECT_COMMANDS.check },
   { id: "refresh", title: "Refresh this page",
-    text: "Click Refresh above. The status rows update after the next run.", command: null },
+    text: "Click Refresh at the top. The status rows update after the next run.", command: null },
 ];
 
 export const COPY_DONE = "Copied";

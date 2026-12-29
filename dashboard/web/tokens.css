@@ -1,47 +1,45 @@
-/* Design tokens for the Spare Change dashboard. Source of truth: design/MASTER.md.
+/* Design tokens for the Spare Change dashboard. Source of truth: dashboard/DESIGN.md (direction: ADR 0010,
+   private-bank ledger). design/MASTER.md is kept only as a provenance record.
    Every other stylesheet uses only these custom properties (no raw colours, sizes or timings).
-   System fonts only: CSP is default-src 'self'. Contrast ratios in comments are WCAG, computed. */
+   System fonts only: the CSP is default-src 'self' and no font files ship. Contrast ratios are WCAG 2,
+   computed by script against bg / surface / surface-sunk. */
 
 :root {
   color-scheme: light dark;
 
-  /* Colour: light. Warm paper, deep green ink-accent. */
+  /* Colour: light. Warm paper, ruled sheets, deep green ink. Blue is retired. */
   --color-bg: #f6f4ef;
-  --color-surface: #ffffff;
-  --color-surface-sunk: #edeae2;
-  --color-text: #1f2723;          /* 13.9:1 on bg */
-  --color-text-muted: #566059;    /* 5.9:1 on bg, 6.5:1 on surface */
-  --color-border: #dad6cb;
-  --color-border-strong: #a9b0a8;
-  --color-accent: #1f5f4a;        /* 6.8:1 on bg */
-  --color-on-accent: #ffffff;     /* 7.5:1 on accent */
-  --color-accent-soft: #e3efe9;
-  --color-warn-text: #7a4e00;
-  --color-warn-bg: #f7ebcf;       /* 6.1:1 */
-  --color-danger-text: #9b2c2c;
-  --color-danger-bg: #f8e3e0;     /* 6.1:1 */
-  --color-info-text: #2f5d7c;
-  --color-info-bg: #e2ecf3;       /* 5.9:1 */
-  --color-focus: #1f5f4a;
-  --color-skeleton: #e6e2d8;
+  --color-surface: #fcfbf8;
+  --color-surface-sunk: #efece4;
+  --color-text: #1c2420;          /* 14.45 / 15.34 / 13.45 */
+  --color-text-muted: #575e58;    /* 6.07 / 6.45 / 5.65 */
+  --color-rule: #a8a397;          /* hairline: 2.43 on surface */
+  --color-rule-soft: #c9c4b8;     /* between rows only */
+  --color-accent: #1d5a45;        /* 7.35 / 7.80 / 6.84 */
+  --color-on-accent: #fcfbf8;     /* 7.80 on accent */
+  --color-warn-text: #7a4a00;     /* 6.81 / 7.23; 6.26 on warn-bg */
+  --color-warn-bg: #f5ead2;
+  --color-danger-text: #9a2a24;   /* 7.00 / 7.43; 6.27 on danger-bg */
+  --color-danger-bg: #f7e4df;
 
-  /* Type: system stack, ratio about 1.2. Body 16px minimum. */
+  /* Type. Serif for the headline figure and page titles only; system sans for all UI text. */
+  --font-serif: "Iowan Old Style", "Sitka Text", Charter, Georgia, serif;
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-  --text-xs: 0.8125rem;
-  --text-sm: 0.875rem;
-  --text-base: 1rem;
-  --text-lg: 1.1875rem;
-  --text-xl: 1.4375rem;
-  --text-2xl: 1.75rem;
-  --text-3xl: 2.25rem;
-  --leading-tight: 1.2;
+  --numeric: lining-nums tabular-nums;
+  --text-label: 0.8125rem;        /* 13px: labels, captions, column heads */
+  --text-sm: 0.875rem;            /* 14px: sub-heads, status marks */
+  --text-base: 1rem;              /* 16px: body, values, sheet titles */
+  --text-lg: 1.25rem;             /* 20px: secondary values */
+  --text-title: 1.5rem;           /* 24px: page title, serif */
+  --text-figure: clamp(2.25rem, 1.75rem + 2.5vw, 3rem); /* 36-48px: headline figure, serif */
+  --leading-tight: 1.15;
   --leading-base: 1.5;
   --weight-regular: 400;
   --weight-medium: 500;
-  --weight-bold: 650;
+  --weight-bold: 600;
 
-  /* Spacing: dense dashboard scale (skill density 8/10), 4px base. */
+  /* Space: 2-48px scale on a 4px base. */
   --space-1: 0.125rem;
   --space-2: 0.25rem;
   --space-3: 0.5rem;
@@ -51,19 +49,21 @@
   --space-7: 2rem;
   --space-8: 3rem;
   --tap-min: 2.75rem;             /* 44px touch target */
+  --measure-prose: 60ch;
   --content-max: 68rem;
+  --mark-size: 0.625rem;          /* status mark shape */
+  --bar-height: 0.875rem;         /* holdings bar box; the track is the middle half, the tick the full box */
+  --bar-min: 6rem;
 
-  /* Shape and depth: flat, borders first, one soft shadow for overlays only. */
-  --radius-sm: 0.25rem;
-  --radius-md: 0.5rem;
-  --radius-lg: 0.875rem;
-  --radius-pill: 62.5rem;
+  /* Shape: ruled, not boxed. No shadows. */
+  --radius-sm: 0.125rem;          /* 2px */
+  --radius-md: 0.25rem;           /* 4px */
   --border-width: 1px;
+  --rule-double: 3px;             /* accountant's double rule */
   --focus-width: 3px;
-  --shadow-sm: 0 1px 2px rgb(31 39 35 / 0.06);
-  --shadow-md: 0 6px 16px rgb(31 39 35 / 0.1);
+  --z-header: 10;
 
-  /* Motion: short, no bounce. Collapsed to 0 under prefers-reduced-motion below. */
+  /* Motion: opacity and colour only. Collapsed to 0 under prefers-reduced-motion below. */
   --duration-fast: 120ms;
   --duration-base: 200ms;
   --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -71,26 +71,19 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --color-bg: #141915;
-    --color-surface: #1b221d;
-    --color-surface-sunk: #101410;
-    --color-text: #e7ebe6;         /* 14.8:1 on bg */
-    --color-text-muted: #a4aea7;   /* 7.8:1 on bg, 7.1:1 on surface */
-    --color-border: #2f3a33;
-    --color-border-strong: #5d6a62;
-    --color-accent: #7cc3a4;       /* 8.7:1 on bg */
-    --color-on-accent: #0e1511;    /* 9.0:1 on accent */
-    --color-accent-soft: #1f3329;
-    --color-warn-text: #e8be6a;
-    --color-warn-bg: #3a2f18;      /* 7.5:1 */
-    --color-danger-text: #f29a92;
-    --color-danger-bg: #3d2220;    /* 6.8:1 */
-    --color-info-text: #8fbbdb;
-    --color-info-bg: #1e2d38;      /* 6.9:1 */
-    --color-focus: #7cc3a4;
-    --color-skeleton: #243029;
-    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
-    --shadow-md: 0 6px 16px rgb(0 0 0 / 0.5);
+    --color-bg: #121613;
+    --color-surface: #191e1a;
+    --color-surface-sunk: #0e110f;
+    --color-text: #e9e6dd;         /* 14.63 / 13.55 / 15.22 */
+    --color-text-muted: #a6aaa2;   /* 7.73 / 7.16 / 8.04 */
+    --color-rule: #4a524c;         /* hairline: 2.10 on surface */
+    --color-rule-soft: #343b36;
+    --color-accent: #86c4a5;       /* 9.09 / 8.42 / 9.45 */
+    --color-on-accent: #121613;    /* 9.09 on accent */
+    --color-warn-text: #e3b867;    /* 9.84 / 9.11; 7.68 on warn-bg */
+    --color-warn-bg: #33291a;
+    --color-danger-text: #ee9c92;  /* 8.53 / 7.90; 6.98 on danger-bg */
+    --color-danger-bg: #3a201d;
   }
 }
 
