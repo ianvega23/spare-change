@@ -11,6 +11,7 @@ import atexit
 import datetime as dt
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -250,19 +251,30 @@ def _stderr_code(raw: bytes) -> str:
     return "bridge_error"
 
 
-def run_exporter(rt: Runtime, today: str, timeout: float = TIMEOUT_S, max_stdout: int = MAX_STDOUT) -> dict:
-    """One exporter call. Returns a contract-checked snapshot or raises BridgeError."""
+def _run_child(rt: Runtime, argv: list[str], stdin: bytes | None, timeout: float, max_stdout: int):
+    """Run one spare-change command. Returns (exit code, stdout bytes, stderr bytes) or raises BridgeError
+    for spawn failure, timeout and output over the cap. stdin, when given, is written then closed."""
     popen_kw: dict = {}
     if os.name == "nt":
         popen_kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
     else:
         popen_kw["start_new_session"] = True
     try:
-        proc = subprocess.Popen(build_argv(rt, today), cwd=rt.spare_path, env=rt.env(), shell=False,
-                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                **popen_kw)
+        proc = subprocess.Popen(argv, cwd=rt.spare_path, env=rt.env(), shell=False,
+                                stdin=subprocess.DEVNULL if stdin is None else subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, **popen_kw)
     except (OSError, ValueError):
         raise BridgeError("spawn_failed") from None
+    if stdin is not None:
+        try:
+            proc.stdin.write(stdin)
+        except OSError:
+            pass  # the child exited early; its exit code says why
+        finally:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
     out: list[bytes] = []
     err: list[bytes] = []
     over = threading.Event()
@@ -285,13 +297,19 @@ def run_exporter(rt: Runtime, today: str, timeout: float = TIMEOUT_S, max_stdout
         proc.stderr.close()
     if over.is_set():
         raise BridgeError("output_too_large")
-    if proc.returncode != 0:  # a snapshot on stdout with a non-zero exit is still an error
-        code = proc.returncode
+    return proc.returncode, b"".join(out), b"".join(err)
+
+
+def run_exporter(rt: Runtime, today: str, timeout: float = TIMEOUT_S, max_stdout: int = MAX_STDOUT) -> dict:
+    """One exporter call. Returns a contract-checked snapshot or raises BridgeError."""
+    returncode, out, err = _run_child(rt, build_argv(rt, today), None, timeout, max_stdout)
+    if returncode != 0:  # a snapshot on stdout with a non-zero exit is still an error
+        code = returncode
         if code in EXIT_MESSAGES:
-            raise BridgeError(EXIT_MESSAGES[code][0], code, _stderr_code(b"".join(err)))
-        raise BridgeError("bridge_error", code, _stderr_code(b"".join(err)))
+            raise BridgeError(EXIT_MESSAGES[code][0], code, _stderr_code(err))
+        raise BridgeError("bridge_error", code, _stderr_code(err))
     try:
-        data = parse_strict(b"".join(out))
+        data = parse_strict(out)
     except (ValueError, UnicodeDecodeError, RecursionError):
         raise BridgeError("schema_invalid") from None
     try:
@@ -323,6 +341,7 @@ class Bridge:
         self._error: BridgeError | None = None
         self._error_at = 0.0
         self._attempt_at: float | None = None
+        self.targets = TargetsChecker(self.rt)
 
     def close(self) -> None:
         self.rt.close()
@@ -376,3 +395,132 @@ class Bridge:
             "error": None if err is None else {"code": err.code, "message": err.message,
                                                "exit_code": err.exit_code, "detail_code": err.detail_code},
         }
+
+
+# ---------------------------------------------------------------- targets check (docs/adr/0008)
+# Read-only: `python -m spare targets check` answers yes or no for weights the browser supplied. It reads the
+# already-fetched state ref (no fetch, no credentials). The answer carries no state; `targets set` trusts none
+# of it.
+
+CHECK_TIMEOUT_S = 10
+CHECK_MAX_STDOUT = 4_096
+CHECK_MAX_BODY = 2_048  # stdin is written before the timeout starts; keep this well under a pipe buffer (4 KB+)
+CHECK_MIN_INTERVAL_S = 0.5  # at most 2 calls a second
+CHECK_MAX_ENTRIES = 50
+CHECK_MAX_ERRORS = 10
+CHECK_ERROR_CODES = ("over_etf_cap", "too_few_holdings", "not_allowed", "not_whole_percent", "sum_not_100",
+                     "stocks_disabled", "over_stock_cap", "stocks_total_over_cap", "weight_not_positive", "other")
+CHECK_MESSAGES = {
+    "bad_input": "The targets were not in the expected shape.",
+    "busy": "A check is already running. Try again in a moment.",
+    "throttled": "Checks are limited to two a second. Try again in a moment.",
+    "config_invalid": "config.toml in your state is not valid, so the limits are unknown. Fix it in your copy.",
+    "state_unreadable": "The state could not be read. Refresh, then check again.",
+    "remote_mismatch": "The repository's origin is not the expected one. Check expected_remote.",
+    "git_unavailable": "git was not found. Install git and make sure it is on your PATH.",
+    "usage": "The check was called wrongly. Check expected_remote in site.toml and update spare-change.",
+    "timeout": "The check took longer than 10 seconds.",
+    "output_too_large": "The check produced more output than the site accepts.",
+    "spawn_failed": "The check could not be started. Check python and spare_path in site.toml.",
+    "bad_answer": "The check gave an answer the site does not understand. Update spare-change.",
+    "check_failed": "The check failed for an unknown reason.",
+}
+CHECK_STDERR_CODES = {"usage", "bad_input", "config_invalid", "state_unreadable", "state_empty",
+                      "remote_mismatch", "git_unavailable", "fetch_failed", "self_validation_failed"}
+_CHECK_SYMBOL = re.compile(r"[A-Z][A-Z0-9.]{0,9}")
+
+
+def check_argv(rt: Runtime) -> list[str]:
+    argv = [rt.python, "-m", "spare", "targets", "check", f"--repo={rt.spare_path}", "--state-ref", rt.cfg.state_ref]
+    if rt.cfg.expected_remote:
+        argv.append(f"--expected-remote={rt.cfg.expected_remote}")
+    return argv
+
+
+def parse_weights(raw: bytes) -> bytes:
+    """The request body, checked and re-encoded canonically (this, not the browser's bytes, goes to stdin)."""
+    if len(raw) > CHECK_MAX_BODY:
+        raise BridgeError("bad_input")
+    try:
+        data = parse_strict(raw)
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        raise BridgeError("bad_input") from None
+    weights = data.get("weights_bps") if isinstance(data, dict) and list(data) == ["weights_bps"] else None
+    if not isinstance(weights, dict) or not 1 <= len(weights) <= CHECK_MAX_ENTRIES:
+        raise BridgeError("bad_input")
+    for symbol, bps in weights.items():
+        if not _CHECK_SYMBOL.fullmatch(symbol) or type(bps) is not int or not 0 <= bps <= 10_000:
+            raise BridgeError("bad_input")
+    return json.dumps({"weights_bps": dict(sorted(weights.items()))}, separators=(",", ":")).encode()
+
+
+def parse_answer(raw: bytes, symbols: set[str]) -> dict:
+    """{"ok": bool, "errors": [{"code", "symbol"}]}, exactly, or BridgeError("bad_answer")."""
+    try:
+        data = parse_strict(raw)
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        raise BridgeError("bad_answer") from None
+    if not isinstance(data, dict) or set(data) != {"ok", "errors"} or type(data["ok"]) is not bool:
+        raise BridgeError("bad_answer")
+    errors = data["errors"]
+    if not isinstance(errors, list) or len(errors) > CHECK_MAX_ERRORS or data["ok"] != (not errors):
+        raise BridgeError("bad_answer")
+    out = []
+    for e in errors:
+        if (not isinstance(e, dict) or set(e) != {"code", "symbol"} or e["code"] not in CHECK_ERROR_CODES
+                or not (e["symbol"] is None or (isinstance(e["symbol"], str) and e["symbol"] in symbols))):
+            raise BridgeError("bad_answer")
+        out.append({"code": e["code"], "symbol": e["symbol"]})
+    return {"ok": data["ok"], "errors": out}
+
+
+def _check_error(code: str) -> dict:
+    return {"answer": None, "error": {"code": code, "message": CHECK_MESSAGES.get(code, CHECK_MESSAGES["check_failed"])}}
+
+
+class TargetsChecker:
+    """Single flight (a second caller is told busy, never queued) and at most one start per half second."""
+
+    def __init__(self, rt: Runtime, *, clock=time.monotonic, timeout: float = CHECK_TIMEOUT_S):
+        self.rt, self._clock, self.timeout = rt, clock, timeout
+        self._flight = threading.Lock()
+        self._state = threading.Lock()
+        self._last_start: float | None = None
+
+    def check(self, body: bytes) -> dict:
+        try:
+            stdin = parse_weights(body)
+        except BridgeError as e:
+            return _check_error(e.code)
+        if not self._flight.acquire(blocking=False):
+            return _check_error("busy")
+        try:
+            with self._state:
+                now = self._clock()
+                if self._last_start is not None and now - self._last_start < CHECK_MIN_INTERVAL_S:
+                    return _check_error("throttled")
+                self._last_start = now
+            try:
+                code, out, err = _run_child(self.rt, check_argv(self.rt), stdin, self.timeout, CHECK_MAX_STDOUT)
+            except BridgeError as e:
+                return _check_error(e.code if e.code in CHECK_MESSAGES else "check_failed")
+            if code != 0:
+                reported = _stderr_check_code(err)
+                return _check_error(reported if reported in CHECK_MESSAGES else "check_failed")
+            try:
+                answer = parse_answer(out, set(json.loads(stdin)["weights_bps"]))
+            except BridgeError as e:
+                return _check_error(e.code)
+            return {"answer": answer, "error": None}
+        finally:
+            self._flight.release()
+
+
+def _stderr_check_code(raw: bytes) -> str:
+    try:
+        data = json.loads(raw.decode("utf-8", "replace"))
+    except ValueError:
+        return "check_failed"
+    if isinstance(data, dict) and list(data) == ["error"] and data["error"] in CHECK_STDERR_CODES:
+        return "state_unreadable" if data["error"] in ("state_empty", "fetch_failed", "self_validation_failed") else data["error"]
+    return "check_failed"

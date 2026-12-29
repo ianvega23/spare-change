@@ -1,5 +1,5 @@
 // Wiring: fetch the snapshot envelope from this server, pick the screen from the URL hash, paint.
-// All text is set through dom.js (text nodes). No network calls except this server's two API routes.
+// All text is set through dom.js (text nodes). No network calls except this server's three API routes.
 import { replaceChildren } from "./dom.js";
 import { errorInfo } from "./copy.js";
 import { formatDate } from "./format.js";
@@ -10,6 +10,8 @@ import {
 
 const $ = (id) => document.getElementById(id);
 const state = { env: null, refreshing: false, noticeSig: null };
+// The Targets form's typed values and last answer live here, so a repaint (refresh, timer) never loses them.
+const targets = { draft: {}, result: null, busy: false, check: checkTargets };
 const UPDATED_CLEAR_MS = 10000;
 let updatedTimer = null;
 
@@ -39,6 +41,27 @@ async function fetchEnvelope(force) {
     return failure("bad_response");
   }
   return isEnvelope(env) ? env : failure("bad_response");
+}
+
+// One read-only check of typed weights (ADR 0008). Resolves to {answer, error} from the server, or null.
+async function checkTargets(weights) {
+  let res;
+  try {
+    res = await fetch("/api/targets/check", {
+      method: "POST", cache: "no-store",
+      headers: { "Content-Type": "application/json", "X-Spare-Site": "targets-check" },
+      body: JSON.stringify({ weights_bps: weights }),
+    });
+  } catch {
+    return null;
+  }
+  if (!res || !res.ok) return null;
+  try {
+    const body = await res.json();
+    return body && typeof body === "object" && "answer" in body && "error" in body ? body : null;
+  } catch {
+    return null;
+  }
 }
 
 // Keep the last good snapshot (marked stale) when the server cannot be reached or answers badly.
@@ -102,7 +125,7 @@ function paintMain() {
     if (a.getAttribute("data-route") === route) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   });
-  const ctx = { onRetry: () => refresh() };
+  const ctx = { onRetry: () => refresh(), targets };
   let node;
   let title = "Spare Change";
   main.removeAttribute("aria-busy");
@@ -120,7 +143,7 @@ function paintMain() {
     title = "Page not found";
   } else {
     try {
-      node = SCREENS[route].render(env.snapshot, env, Date.now());
+      node = SCREENS[route].render(env.snapshot, env, Date.now(), ctx);
       title = SCREENS[route].title;
     } catch {
       node = renderError({ code: "render_failed" }, ctx);

@@ -17,6 +17,29 @@ Path("env_keys.json").write_text(json.dumps(sorted(os.environ)), encoding="utf-8
 mode = cfg["mode"]
 golden = cfg["golden"]
 
+if sys.argv[1:3] == ["targets", "check"]:  # targets_mode: ok, refuse, exit, sleep, big, bad_answer, extra_symbol
+    body = sys.stdin.buffer.read()
+    Path("stdin.bin").write_bytes(body)
+    tmode = cfg.get("targets_mode", "ok")
+    if tmode == "ok":
+        sys.stdout.write(json.dumps({"ok": True, "errors": []}))
+    elif tmode == "refuse":
+        first = sorted(json.loads(body)["weights_bps"])[0]
+        sys.stdout.write(json.dumps({"ok": False, "errors": [{"code": "over_etf_cap", "symbol": first},
+                                                             {"code": "too_few_holdings", "symbol": None}]}))
+    elif tmode == "exit":
+        sys.stderr.write(json.dumps({"error": cfg.get("error", "config_invalid")}))
+        sys.exit(cfg.get("code", 3))
+    elif tmode == "sleep":
+        time.sleep(60)
+    elif tmode == "big":
+        sys.stdout.write("x" * 10_000)
+    elif tmode == "bad_answer":
+        sys.stdout.write(json.dumps({"ok": True, "errors": [{"code": "over_etf_cap", "symbol": None}]}))
+    elif tmode == "extra_symbol":
+        sys.stdout.write(json.dumps({"ok": False, "errors": [{"code": "not_allowed", "symbol": "LEAKED"}]}))
+    sys.exit(0)
+
 if mode == "ok":
     sys.argv = ["stub_exporter.py", golden]
     runpy.run_path(cfg["stub"], run_name="__main__")

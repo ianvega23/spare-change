@@ -17,11 +17,13 @@ import socket
 import threading
 from pathlib import Path
 
-from .bridge import Bridge
+from .bridge import CHECK_MAX_BODY, Bridge
 from .config import Config
 
 REFRESH_HEADER = "X-Spare-Site"
 REFRESH_VALUE = "refresh"
+TARGETS_CHECK_VALUE = "targets-check"
+POST_ROUTES = {"/api/refresh": REFRESH_VALUE, "/api/targets/check": TARGETS_CHECK_VALUE}
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; "
        "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'")
 SECURITY_HEADERS = {
@@ -200,19 +202,22 @@ def make_handler(cfg: Config, bridge: Bridge, static: dict):
         def do_POST(self):
             if not self._for_us() or not self._origin_ok(required=True):
                 return self._send(403, b"forbidden")
-            if self._route() != "/api/refresh":
+            route = self._route()
+            if route not in POST_ROUTES:
                 return self._send(404, b"not found")
             ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-            if ctype != "application/json" or self.headers.get(REFRESH_HEADER) != REFRESH_VALUE:
+            markers = self.headers.get_all(REFRESH_HEADER) or []
+            if ctype != "application/json" or markers != [POST_ROUTES[route]]:
                 return self._send(403, b"forbidden")
             if self.headers.get("Transfer-Encoding") is not None:
                 return self._send(400, b"bad request")
             length = self._content_length()
-            if length > MAX_BODY:
+            if length > (CHECK_MAX_BODY if route == "/api/targets/check" else MAX_BODY):
                 return self._send(413, b"too large")
-            if length:
-                self.rfile.read(length)  # ignored
-            self._json(bridge.get(force=True))
+            body = self.rfile.read(length) if length else b""
+            if route == "/api/targets/check":
+                return self._json(bridge.targets.check(body))
+            self._json(bridge.get(force=True))  # the refresh body is ignored
 
         def _no(self):
             self._send(405, b"method not allowed")
