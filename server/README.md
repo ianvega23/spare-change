@@ -30,3 +30,13 @@ Every setting comes from the environment: `SPARE_SECRET_KEY`, `SPARE_TOKEN_KEY` 
 `python -c "from web.crypto import new_key; print(new_key())"` inside `manage.py shell`), `SPARE_ALLOWED_HOSTS`,
 `SPARE_DB_PATH` (outside the code folder), `SPARE_ACCESS_TEAM_DOMAIN`, `SPARE_ACCESS_AUD`, `SPARE_ACCESS_EMAIL`. The app refuses to start
 without them.
+
+## Alpaca Connect (phase 3)
+
+Register one OAuth app in the Alpaca dashboard (Connect / OAuth Apps) with the return address
+`https://<your-domain>/connect/alpaca/callback`. Then set `SPARE_ALPACA_CLIENT_ID`, `SPARE_ALPACA_CLIENT_SECRET`,
+`SPARE_ALPACA_REDIRECT_URI` (that same address) and `SPARE_ALPACA_ENV` (on the server it defaults to `live`, your real account, unlike the rest of the repo
+which defaults to paper; dev defaults to `paper`). Until phase 5 the app can only read the account. Without them the Alpaca page says Connect is not set up. The page at `/account/` reads the account and
+positions; it never places orders. Disconnect removes the token here; also remove the app under Connected apps in
+Alpaca to cut it off there.
+

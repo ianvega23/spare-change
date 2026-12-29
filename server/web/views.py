@@ -31,7 +31,7 @@ def asset(request, name):
     if name not in _CACHE:
         raise Http404()
     response = HttpResponse(_CACHE[name], content_type=ASSETS[name])
-    response["Cache-Control"] = "public, max-age=3600"
+    response["Cache-Control"] = "no-cache"  # revalidate, so a deploy shows up at once
     return response
 
 
@@ -102,3 +102,59 @@ def signout(request):
 def home(request):
     events = AuditEvent.objects.all()[:10]
     return render(request, "web/home.html", {"events": events})
+
+
+# ---------------------------------------------------------------- Alpaca Connect (phase 3)
+
+from . import alpaca  # noqa: E402
+from . import tokens as token_store  # noqa: E402
+
+
+def _dollars(cents: int) -> str:
+    return f"${cents // 100:,}.{cents % 100:02d}" if isinstance(cents, int) and cents >= 0 else "Unknown"
+
+
+@login_required
+@require_GET
+def account(request):
+    info = alpaca.summary()
+    if info.get("cash_cents") is not None:
+        info["cash"] = _dollars(info["cash_cents"])
+        info["position_rows"] = [(sym, _dollars(c)) for sym, c in info.get("positions", [])]
+    message = request.session.pop("flash", None)
+    return render(request, "web/account.html", {"info": info, "configured": alpaca.configured(),
+                                                "env": settings.ALPACA_ENV, "message": message})
+
+
+@login_required
+@require_POST
+def alpaca_connect(request):
+    if not alpaca.configured():
+        request.session["flash"] = "Alpaca Connect is not set up on this server yet."
+        return redirect("account")
+    return redirect(alpaca.authorize_url(request.session))
+
+
+@login_required
+@require_GET
+def alpaca_callback(request):
+    if request.GET.get("error"):
+        request.session.pop(alpaca.SESSION_KEY, None)
+        request.session["flash"] = "Alpaca Connect was cancelled. Nothing changed."
+        return redirect("account")
+    try:
+        alpaca.finish(request.session, request.GET.get("state", ""), request.GET.get("code", ""))
+        request.session["flash"] = "Alpaca is connected."
+    except alpaca.ConnectError as e:
+        AuditEvent.objects.create(kind="alpaca_connect_failed")
+        request.session["flash"] = str(e)
+    return redirect("account")
+
+
+@login_required
+@require_POST
+def alpaca_disconnect(request):
+    removed = token_store.delete("alpaca")
+    request.session["flash"] = ("Alpaca is disconnected here. To cut it off completely, also remove Spare Change "
+                                "under Connected apps in your Alpaca dashboard." if removed else "Alpaca was not connected.")
+    return redirect("account")

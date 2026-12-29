@@ -498,3 +498,4 @@ p.narrow-only { display: flex; }
 .field-wide { width: 100%; max-width: 40ch; text-align: left; }
 form.sheet label { font-weight: var(--weight-medium); }
 .page.full.signin { max-width: 48ch; justify-items: stretch; }
+.app-plain { display: block; padding-bottom: 0; }

@@ -49,6 +49,16 @@ ACCESS_EMAIL = os.environ.get("SPARE_ACCESS_EMAIL", "").lower()
 if ACCESS_REQUIRED and not (ACCESS_TEAM_DOMAIN and ACCESS_AUD and ACCESS_EMAIL):
     raise ImproperlyConfigured("Cloudflare Access settings are missing (SPARE_ACCESS_TEAM_DOMAIN, _AUD, _EMAIL)")
 
+# Alpaca Connect (OAuth), docs/adr/0012. Empty client id means "not set up yet": the Connect page says so.
+ALPACA_CLIENT_ID = os.environ.get("SPARE_ALPACA_CLIENT_ID", "")
+ALPACA_CLIENT_SECRET = os.environ.get("SPARE_ALPACA_CLIENT_SECRET", "")
+ALPACA_REDIRECT_URI = os.environ.get("SPARE_ALPACA_REDIRECT_URI", "http://127.0.0.1:8000/connect/alpaca/callback" if DEV else "")
+ALPACA_ENV = os.environ.get("SPARE_ALPACA_ENV", "paper" if DEV else "live")
+if ALPACA_ENV not in ("paper", "live"):
+    raise ImproperlyConfigured("SPARE_ALPACA_ENV must be paper or live")
+if ALPACA_CLIENT_ID and not DEV and not ALPACA_REDIRECT_URI.startswith("https://"):
+    raise ImproperlyConfigured("SPARE_ALPACA_REDIRECT_URI must be an https:// address")
+
 INSTALLED_APPS = [
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -109,7 +119,7 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https") if not DEV else No
 SECURE_SSL_REDIRECT = False  # TLS ends at Cloudflare; the tunnel is the only way in
 SECURE_HSTS_SECONDS = 0 if DEV else 31536000
 SECURE_CONTENT_TYPE_NOSNIFF = True
-SECURE_REFERRER_POLICY = "no-referrer"
+SECURE_REFERRER_POLICY = "same-origin"  # "no-referrer" makes browsers send Origin: null on form posts, which CSRF refuses
 SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin"
 X_FRAME_OPTIONS = "DENY"
 

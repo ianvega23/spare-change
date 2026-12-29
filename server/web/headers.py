@@ -1,8 +1,11 @@
-"""Response headers for every page: a strict CSP (same as the local dashboard) and no caching."""
+"""Response headers for every page: a strict CSP (as the local dashboard) and no caching.
+
+form-action also governs where a form's redirect may go, so Alpaca's authorize page is the one other origin
+allowed: the Connect button is a POST that redirects there (docs/adr/0012)."""
 from __future__ import annotations
 
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; "
-       "connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'")
+       "connect-src 'self'; base-uri 'none'; form-action 'self' https://app.alpaca.markets; frame-ancestors 'none'; object-src 'none'")
 
 
 class SecurityHeadersMiddleware:

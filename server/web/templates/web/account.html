@@ -1,0 +1,37 @@
+{% extends "web/base.html" %}
+{% block title %}Alpaca{% endblock %}
+{% block main %}
+<div class="page">
+  <div class="page-head">
+    <h1 id="page-title">Alpaca</h1>
+    <p class="page-sub">Your brokerage account, read through Alpaca Connect. This page never places orders.</p>
+  </div>
+  {% if message %}<div class="notice notice-ink" role="status"><div class="notice-body"><p class="notice-title">{{ message }}</p></div></div>{% endif %}
+  {% if info.connected %}
+    <div class="stats" role="group" aria-label="Account">
+      <div class="sheet stat"><p class="stat-label">Account</p><p class="stat-value">{% if env == "live" %}Live{% else %}Paper{% endif %}</p><p class="stat-note">{% if info.unreachable %}Alpaca could not be reached just now{% else %}Status: {{ info.status }}{% if info.blocked %}, trading blocked{% endif %}{% endif %}</p></div>
+      <div class="sheet stat"><p class="stat-label">Cash</p><p class="stat-value">{{ info.cash|default:"Unknown" }}</p><p class="stat-note">Cash, not buying power</p></div>
+      <div class="sheet stat"><p class="stat-label">Positions</p><p class="stat-value">{{ info.position_rows|length|default:"0" }}</p><p class="stat-note">Market value from Alpaca</p></div>
+    </div>
+    {% if info.position_rows %}
+    <section class="sheet"><h2>Positions</h2>
+      <table class="data"><thead><tr><th scope="col">Symbol</th><th scope="col" class="num">Market value</th></tr></thead>
+        <tbody>{% for sym, value in info.position_rows %}<tr><th scope="row">{{ sym }}</th><td class="num">{{ value }}</td></tr>{% endfor %}</tbody></table>
+    </section>
+    {% endif %}
+    <form method="post" action="/connect/alpaca/disconnect">{% csrf_token %}<button class="btn btn-small" type="submit">Disconnect Alpaca</button></form>
+  {% else %}
+    <section class="sheet">
+      <h2>Connect your Alpaca account</h2>
+      {% if info.refused %}<p class="mark mark-warn"><span class="shape shape-triangle" aria-hidden="true"></span>Alpaca no longer accepts the old connection. Connect again.</p>{% endif %}
+      <p>You sign in on Alpaca's own page and allow trading for your {% if env == "live" %}live{% else %}paper{% endif %} account. Spare Change never sees your Alpaca password.</p>
+      {% if configured %}
+        <form method="post" action="/connect/alpaca/">{% csrf_token %}<button class="btn" type="submit">Connect Alpaca</button></form>
+      {% else %}
+        <p class="muted">Not set up on this server yet: the Alpaca app's client id, secret and return address are missing.</p>
+      {% endif %}
+    </section>
+  {% endif %}
+  <p><a href="/">Home</a></p>
+</div>
+{% endblock %}
