@@ -230,3 +230,14 @@ table.data { width: 100%; border-collapse: collapse; font-variant-numeric: tabul
 .txns li { display: grid; gap: var(--space-2); justify-items: start; padding: var(--space-3) 0; border-bottom: var(--border-width) solid var(--color-border); min-width: 0; font-variant-numeric: tabular-nums; }
 .txns li:last-child { border-bottom: 0; }
 .txn-money { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); }
+
+/* ---- connect: grouped status rows, fixed commands with copy buttons */
+.row-group { margin-top: var(--space-5); margin-bottom: var(--space-2); }
+.connect-steps { gap: var(--space-5); margin-top: var(--space-4); }
+.connect-steps li { display: list-item; min-width: 0; padding-left: var(--space-2); }
+.connect-steps li > * + * { margin-top: var(--space-2); }
+.step-title { display: block; font-weight: var(--weight-medium); }
+.cmd-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
+.cmd { user-select: all; padding: var(--space-3) var(--space-4); }
+.btn-quiet { background: transparent; color: var(--color-accent); }
+.copy-status { font-size: var(--text-sm); }
