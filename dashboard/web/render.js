@@ -6,7 +6,7 @@
 import { h, setAttrs, cloneTemplate, replaceChildren } from "./dom.js";
 import {
   UNKNOWN, isInt, formatCents, formatCentsShort, formatBps, formatDriftBps, formatDate, formatTimestamp,
-  formatAge, formatCount, weekdayName, secondsSince, isoWeek, parseDate,
+  formatAge, formatCount, weekdayName, secondsSince, isoWeek, parseDate, formatDayMonth,
 } from "./format.js";
 import {
   CAVEAT, MODES, MODE_UNKNOWN, BLOCKERS, ALERTS, RUN_STATUSES, STALE_REASONS, EXECUTION_STATES, NULL_REASONS,
@@ -26,7 +26,7 @@ const BOUGHT = "already_bought_this_week";
 
 // ---------------------------------------------------------------- small pieces
 
-// A status mark: a word plus exactly one shape. Never a filled pill, never colour alone.
+// A status mark: a word plus exactly one shape, never colour alone. (A tinted pill behind it is allowed, ADR 0011.)
 export function mark(tone, shape, text) {
   return h("span", { class: `mark mark-${tone}` }, h("span", { class: `shape shape-${shape}`, "aria-hidden": "true" }), text);
 }
@@ -53,7 +53,19 @@ function pageHeading(text) {
 }
 
 function page(title, ...parts) {
-  return h("div", { class: "page" }, pageHeading(title), ...parts);
+  return h("div", { class: "page" }, h("div", { class: "page-head" }, pageHeading(title)), ...parts);
+}
+
+function pageWithSub(title, sub, ...parts) {
+  return h("div", { class: "page" }, h("div", { class: "page-head" }, pageHeading(title), sub ? h("p", { class: "page-sub" }, sub) : null), ...parts);
+}
+
+function card(cls, ...body) {
+  return h("section", { class: `sheet ${cls}` }, ...body);
+}
+
+function cardHead(title, href, linkText) {
+  return h("div", { class: "card-head" }, h("h2", null, title), href ? h("a", { href }, linkText) : null);
 }
 
 function pair(label, node) {
@@ -339,47 +351,154 @@ function potBasisText(basis) {
   return "Basis unknown.";
 }
 
-function leadSheet(snap) {
+// ---- the balance: orders placed, all time, with round-ups by week beneath
+const CHART_W = 1000;
+const CHART_H = 400;
+const CHART_TOP = 380; // tallest bar, leaving room under the top grid line
+
+function idiv(a, b) {
+  return (a - (a % b)) / b; // integer division for non-negative integers
+}
+
+// Round-ups for the shown weeks, oldest first. Display only: heights are integer maths on integer cents.
+// The newest 8 weeks are taken first; a week whose amount or date is not valid is left out and counted.
+export function chartWeeks(snap) {
+  const t = snap.transactions;
+  const weeks = t && Array.isArray(t.weeks) ? t.weeks : null;
+  if (!weeks) return null;
+  const recent = weeks.slice(0, 8);
+  const shown = recent.filter((w) => w && typeof w === "object" && isInt(w.roundup_cents) && w.roundup_cents >= 0 && parseDate(w.start));
+  shown.dropped = recent.length - shown.length;
+  return shown.reverse();
+}
+
+function weeklyChart(snap) {
+  const weeks = chartWeeks(snap);
+  const droppedNote = weeks && weeks.dropped > 0
+    ? h("p", { class: "label" }, `${plural(weeks.dropped, "week", "weeks")} not shown: amount unknown`) : null;
+  if (!weeks || weeks.length === 0) {
+    if (droppedNote) return h("div", { class: "chart-empty" }, droppedNote);
+    return h("div", { class: "chart-empty" }, "Round-ups appear here, week by week, once purchases are recorded.");
+  }
+  const max = weeks.reduce((m, w) => (w.roundup_cents > m ? w.roundup_cents : m), 0);
+  const svg = cloneTemplate("tpl-chart");
+  const proto = svg.children[svg.children.length - 1];
+  proto.remove();
+  const n = weeks.length;
+  const slot = idiv(CHART_W, n);
+  const barW = idiv(slot * 56, 100);
+  weeks.forEach((w, i) => {
+    const v = w.roundup_cents;
+    let hgt = max > 0 ? idiv(v * CHART_TOP, max) : 0;
+    if (v > 0 && hgt < 6) hgt = 6;
+    const bar = proto.cloneNode(false);
+    setAttrs(bar, { x: i * slot + idiv(slot - barW, 2), y: CHART_H - hgt, width: barW, height: hgt,
+      class: i === n - 1 ? "chart-bar is-last" : "chart-bar" });
+    svg.append(bar);
+  });
+  return h("div", { class: "chart-block" },
+    h("div", { class: "card-head" }, h("p", { class: "label" }, "Round-ups by week"),
+      h("p", { class: "label" }, `Last ${plural(n, "week", "weeks")}`)),
+    svg,
+    droppedNote,
+    h("ul", { class: "chart-axis", "aria-hidden": "true" },
+      ...weeks.map((w, i) => h("li", { class: i === n - 1 ? "is-last" : null }, formatDayMonth(w.start)))),
+    h("div", { class: "sr-only" }, h("table", null,
+      h("caption", null, "Round-ups by week"),
+      h("thead", null, h("tr", null, h("th", { scope: "col" }, "Week starting"), h("th", { scope: "col" }, "Round-ups"))),
+      h("tbody", null, ...weeks.map((w) => h("tr", null, h("th", { scope: "row" }, formatDate(w.start)), h("td", null, formatCents(w.roundup_cents))))))));
+}
+
+function heroCard(snap) {
+  const month = snap.invested_month_cents;
+  const delta = isInt(month) && month > 0
+    ? [h("span", { class: "delta-up" }, `+${formatCents(month)}`), h("span", { class: "muted" }, "placed this month")]
+    : [h("span", { class: "muted" }, isInt(month) ? "Nothing placed this month yet" : `This month: ${UNKNOWN}`)];
+  return card("hero wide",
+    h("div", { class: "hero-top" },
+      h("p", { class: "label" }, "Placed in orders, all time"),
+      h("p", { class: "figure" }, value(formatCents(snap.invested_total_cents))),
+      h("div", { class: "delta" }, ...delta),
+      h("p", { class: "muted qualifier" }, "At cost: the sum of orders placed. Market value is not reported yet.")),
+    weeklyChart(snap));
+}
+
+function statCard(label, val, note, extra) {
+  return h("div", { class: "sheet stat" },
+    h("p", { class: "stat-label" }, label),
+    h("p", { class: "stat-value" }, value(val)),
+    extra || null,
+    note ? h("p", { class: "stat-note" }, note) : null);
+}
+
+function statsRow(snap) {
   const empty = snap.ledger_events === 0;
-  const nb = snap.next_buy || {};
-  const status = weekStatus(snap);
-  return h("section", { class: "sheet lead", "aria-label": "Pot and buys" },
-    h("div", { class: "figure-block" },
-      h("p", { class: "label" }, "Pot, carried forward to the next buy"),
-      empty
-        ? emptyBlock("No round-ups yet", "The ledger has no entries. Round-ups appear here once purchases are recorded.")
-        : [h("p", { class: "figure" }, value(formatCents(snap.pot_cents))),
-          h("p", { class: "muted qualifier" }, `Round-ups collected minus orders placed. ${potBasisText(snap.pot_basis)}`)]),
-    h("dl", { class: "facts" },
-      ...pair("Last buy", lastBuyNode(snap)),
-      ...(status ? pair("This week", status) : []),
-      ...pair("Next buy", value(nb.date ? formatDate(nb.date, true) : UNKNOWN)),
-      ...pairNum("Estimate", value(formatCents(nb.estimate_cents))),
-      ...pair("Held back by", blockersNode(nb)),
-      ...(empty ? [] : [
-        ...pairNum("Round-ups this week", value(formatCents(snap.roundups_week_cents))),
-        ...pairNum("Since last buy", value(formatCents(snap.roundups_since_last_buy_cents)))])));
-}
-
-function checksSheet(snap) {
-  const hs = healthSummary(snap);
-  return sheet("Checks",
-    h("p", { class: "status-line" }, mark(hs.tone, hs.shape, hs.label)),
-    hs.issues.length ? h("ul", { class: "issues" }, ...hs.issues.map((t) => h("li", null, t))) : null);
-}
-
-function ordersSheet(snap, nowMs) {
   const cap = snap.config && snap.config.monthly_cap_cents;
   const month = snap.invested_month_cents;
   const bar = isInt(cap) && isInt(month) && cap > 0
     ? h("progress", { value: month > cap ? cap : month < 0 ? 0 : month, max: cap, "aria-label": "Orders placed this month against the monthly cap" })
     : null;
-  const pending = snap.proposals ? snap.proposals.pending_count : null;
-  return sheet("Orders and cash",
+  return h("div", { class: "stats", role: "group", "aria-label": "Key figures" },
+    statCard("Pot, carried forward to the next buy", formatCents(snap.pot_cents),
+      empty ? "No round-ups yet" : `Round-ups collected minus orders placed. ${potBasisText(snap.pot_basis)}`),
+    empty ? null : statCard("Round-ups this week", formatCents(snap.roundups_week_cents), null),
+    empty ? null : statCard("Since last buy", formatCents(snap.roundups_since_last_buy_cents), null),
+    statCard("Orders placed this month", formatCents(month),
+      `Room left: ${formatCents(snap.month_room_cents)} of ${formatCentsShort(cap)} monthly cap`, bar));
+}
+
+function nextBuyCard(snap) {
+  const nb = snap.next_buy || {};
+  const status = weekStatus(snap);
+  return card("next narrow",
+    h("h2", null, "Next buy"),
+    h("p", { class: "next-date" }, value(nb.date ? formatDate(nb.date, true) : UNKNOWN)),
     h("dl", { class: "facts" },
-      ...pairNum("Orders placed this month", value(formatCents(month)), bar,
-        `Room left: ${formatCents(snap.month_room_cents)} of ${formatCentsShort(cap)} monthly cap`),
-      ...pairNum("Placed in orders, all time", value(formatCents(snap.invested_total_cents))),
+      ...pairNum("Estimate", value(formatCents(nb.estimate_cents))),
+      ...(status ? pair("This week", status) : []),
+      ...pair("Held back by", blockersNode(nb)),
+      ...pair("Last buy", lastBuyNode(snap))));
+}
+
+function allocationCard(snap) {
+  const rows = (Array.isArray(snap.holdings) ? snap.holdings : []).filter((r) => r && typeof r === "object");
+  const sorted = rows.slice().sort((a, b) => (isInt(b.committed_cents) ? b.committed_cents : -1) - (isInt(a.committed_cents) ? a.committed_cents : -1));
+  return card("seven",
+    cardHead("Allocation", "#/holdings", "Holdings"),
+    sorted.length === 0
+      ? emptyBlock("No holdings yet", "Nothing has been bought through Spare Change yet.")
+      : h("ul", { class: "alloc" }, ...sorted.slice(0, 6).map((r) => h("li", null,
+        h("span", { class: "sym" }, symbolText(r.symbol)),
+        barNode(r.committed_bps, r.target_bps),
+        h("span", { class: "pct" }, formatBps(r.committed_bps))))),
+    sorted.length > 6 ? h("p", { class: "muted" }, `${plural(sorted.length - 6, "more holding", "more holdings")} on Holdings.`) : null);
+}
+
+function activityCard(snap) {
+  const buys = Array.isArray(snap.recent_buys) ? snap.recent_buys : null;
+  const groups = buys ? buyGroups(buys).slice(0, 5) : [];
+  return card("five",
+    cardHead("Recent buys", "#/ledger", "Ledger"),
+    buys === null ? value(UNKNOWN) : groups.length === 0
+      ? emptyBlock("No buys yet", "Orders appear here once the weekly buy runs.")
+      : h("ul", { class: "activity" }, ...groups.map((g) => {
+        const sums = groupSums(g);
+        return h("li", null,
+          h("span", { class: "act-main" },
+            h("span", { class: "act-title" }, timeEl(g.date, formatDate(g.date, true))),
+            h("span", { class: "note" }, sums.allCents === null ? `Orders: ${UNKNOWN}`
+              : `${plural(sums.placed.length, "order", "orders")} placed${sums.voided.length ? `, ${formatCount(sums.voided.length)} voided` : ""}`)),
+          h("span", { class: "act-amount" }, value(formatCents(sums.placedCents))));
+      })));
+}
+
+function checksSheet(snap, nowMs) {
+  const hs = healthSummary(snap);
+  const pending = snap.proposals ? snap.proposals.pending_count : null;
+  return h("section", { class: "sheet" }, h("h2", null, "Checks"),
+    h("p", { class: "status-line" }, mark(hs.tone, hs.shape, hs.label)),
+    hs.issues.length ? h("ul", { class: "issues" }, ...hs.issues.map((t) => h("li", null, t))) : null,
+    h("dl", { class: "facts" },
       ...pairNum("Broker cash", value(formatCents(snap.cash_cents)),
         isInt(snap.cash_cents) ? `Reported ${stampWithAge(snap.cash_as_of, nowMs)}` : reason(snap, "cash_cents")),
       ...pairNum("Proposals waiting", value(isInt(pending) ? formatCount(pending) : UNKNOWN),
@@ -434,13 +553,18 @@ function alertsSheet(snap, { linkLedger = false } = {}) {
 }
 
 export function renderOverview(snap, env, nowMs = Date.now()) {
-  return page("Overview",
-    leadSheet(snap),
+  const alerts = h("div", { class: "half" }, alertsSheet(snap, { linkLedger: true }));
+  return pageWithSub("Overview", h("span", null, "Your round-ups and buys, as of ", timeEl(snap.as_of, formatDate(snap.as_of)), "."),
     executionLine(snap),
     firstRunSheet(snap),
-    checksSheet(snap),
-    ordersSheet(snap, nowMs),
-    alertsSheet(snap, { linkLedger: true }),
+    h("div", { class: "dash" },
+      heroCard(snap),
+      nextBuyCard(snap),
+      statsRow(snap),
+      allocationCard(snap),
+      activityCard(snap),
+      h("div", { class: "half" }, checksSheet(snap, nowMs)),
+      alerts),
     partialNote(snap));
 }
 
@@ -679,6 +803,14 @@ export function renderHoldings(snap, ctx = {}) {
   const status = snap.targets ? snap.targets.status : null;
   const showMarket = !!(snap.valuation && snap.valuation.populations_match === true);
   const parts = [];
+  if (rows.length > 0) {
+    const largest = rows.reduce((m, r) => (isInt(r.committed_cents) && (!m || r.committed_cents > m.committed_cents) ? r : m), null);
+    parts.push(h("div", { class: "stats", role: "group", "aria-label": "Holdings summary" },
+      statCard("Placed in orders", formatCents(snap.invested_total_cents), "At cost, all time"),
+      statCard("Funds held", formatCount(rows.length), null),
+      statCard("Largest holding", largest ? symbolText(largest.symbol) : UNKNOWN, largest ? formatBps(largest.committed_bps) + " of placed" : null),
+      statCard("Targets", lookup(TARGETS_STATUS, status) || UNKNOWN, null)));
+  }
   const targetsPart = targetsSheet(snap, status, ctx);
   if (status === "none" || status === "invalid") parts.push(targetsPart);
   if (rows.length === 0) {

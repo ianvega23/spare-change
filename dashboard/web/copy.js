@@ -12,7 +12,7 @@ export const CAVEAT = "Totals are recorded round-ups and orders placed, not conf
 // Status marks: a word plus one shape, never a filled pill. Tones: positive (green ink), ink, muted, warn, danger.
 // Modes are ink marks with distinct shapes; only an unknown mode is amber.
 export const MODES = {
-  demo: { label: "Demo", shape: "diamond", tone: "ink", note: "Sample data from the demo fixtures, not your accounts." },
+  demo: { label: "Sample data", shape: "diamond", tone: "ink", note: "Sample data from the demo fixtures, not your accounts." },
   dry_run: { label: "Dry run", shape: "ring", tone: "ink", note: "Dry run is on." },
   paper: { label: "Paper", shape: "square", tone: "ink", note: "Paper trading account." },
   live: { label: "Live", shape: "circle", tone: "ink", note: "Live mode." },

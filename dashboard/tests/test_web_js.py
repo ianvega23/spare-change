@@ -92,22 +92,52 @@ class ConnectTabSourceTests(unittest.TestCase):
 
 
 class VisualSystemSourceTests(unittest.TestCase):
-    """ADR 0010: ruled sheets and status marks; no chips, no blue info tone, no shadows; tokens only."""
+    """ADR 0011: a sidebar app with cards, one self-hosted font, local icons; tokens only; nothing remote."""
 
     WEB = ROOT / "web"
 
     def test_web_holds_only_the_known_files(self):
         names = sorted(p.name for p in self.WEB.iterdir() if p.is_file())
         self.assertEqual(names, ["app.js", "copy.js", "dom.js", "format.js", "index.html", "render.js", "styles.css", "tokens.css"])
+        self.assertEqual(sorted(p.name for p in (self.WEB / "fonts").iterdir()), ["Inter-LICENSE.txt", "InterVariable.woff2"])
+        self.assertEqual(sorted(p.name for p in (self.WEB / "icons").iterdir()),
+                         ["holdings.svg", "ledger.svg", "logo.svg", "overview.svg", "refresh.svg", "setup.svg"])
+        self.assertEqual(sorted(p.name for p in self.WEB.iterdir() if p.is_dir()), ["fonts", "icons"])
 
-    def test_no_chip_or_info_tone_left(self):
+    def test_font_is_the_licensed_inter_file(self):
+        import hashlib
+        font = (self.WEB / "fonts" / "InterVariable.woff2").read_bytes()
+        self.assertEqual(font[:4], b"wOF2")
+        # web/InterVariable.woff2 from the Inter 4.1 release zip (github.com/rsms/inter, v4.1)
+        self.assertEqual(hashlib.sha256(font).hexdigest(), "693b77d4f32ee9b8bfc995589b5fad5e99adf2832738661f5402f9978429a8e3")
+        self.assertIn("SIL Open Font License", (self.WEB / "fonts" / "Inter-LICENSE.txt").read_text(encoding="utf-8"))
+
+    def test_only_same_origin_urls_and_one_font_face(self):
         import re
         for p in self.WEB.iterdir():
+            if not p.is_file():
+                continue
             text = p.read_text(encoding="utf-8")
             for pat in (r"\bchips?\b", r"\b(notice|mark|chip|color)-info\b", r"tone:\s*\"info\"", r"\"info\"",
-                        r"--color-info", r"--color-accent-soft", r"--color-border", r"--radius-(lg|pill)", r"--shadow",
-                        r"box-shadow", r"\bfont-face\b", r"\burl\("):
+                        r"--color-info", r"@import", r"//[a-z0-9.-]+\.[a-z]{2,}/"):
+                if p.suffix == ".html" and pat.startswith("//"):
+                    continue
                 self.assertIsNone(re.search(pat, text), f"{p.name} matches {pat}")
+            urls = re.findall(r"url\(\s*\"?([^\")]*)\"?\s*\)", text)
+            for u in urls:
+                self.assertRegex(u, r"^/(fonts/InterVariable\.woff2|icons/[a-z]+\.svg)$", p.name)
+            faces = len(re.findall(r"@font-face", text))
+            self.assertEqual(faces, 1 if p.name == "tokens.css" else 0, p.name)
+        html = (self.WEB / "index.html").read_text(encoding="utf-8")
+        self.assertEqual(sorted(re.findall(r'(?:href|src)="([^"#]+)"', html)),
+                         ["/app.js", "/fonts/InterVariable.woff2", "/icons/logo.svg", "/styles.css", "/tokens.css"])
+
+    def test_shadows_and_radii_come_from_tokens(self):
+        import re
+        styles = re.sub(r"/\*.*?\*/", "", (self.WEB / "styles.css").read_text(encoding="utf-8"), flags=re.S)
+        for m in re.finditer(r"box-shadow\s*:\s*([^;]+);", styles):
+            self.assertRegex(m.group(1).strip(), r"^var\(--shadow-[a-z]+\)$")
+        self.assertNotIn("rgba(", styles)
 
     def test_styles_use_only_defined_tokens(self):
         import re
@@ -121,13 +151,13 @@ class VisualSystemSourceTests(unittest.TestCase):
     def test_type_and_measure_rules(self):
         styles = (self.WEB / "styles.css").read_text(encoding="utf-8")
         tokens = (self.WEB / "tokens.css").read_text(encoding="utf-8")
-        self.assertIn('--font-serif: "Iowan Old Style", "Sitka Text", Charter, Georgia, serif;', tokens)
+        self.assertIn('--font-sans: "Inter", system-ui,', tokens)
         self.assertIn("--numeric: lining-nums tabular-nums;", tokens)
         self.assertIn("--measure-prose: 60ch;", tokens)
         self.assertIn("text-wrap: pretty", styles)
         self.assertIn("p { max-width: var(--measure-prose); }", styles)
-        self.assertIn("flex-wrap: nowrap", styles)  # one-row nav
-        self.assertEqual(styles.count("var(--font-serif)"), 2)  # page title and headline figure only
+        self.assertIn("flex-wrap: nowrap", styles)  # one-row tab bar on phones
+        self.assertNotIn("font-serif", styles + tokens)
 
     def test_status_line_is_never_display_none(self):
         import re

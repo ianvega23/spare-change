@@ -146,8 +146,9 @@ test("overview healthy: pot leads, last buy, week status, next buy, unknown cash
   assert.match(s, /Orders placed this month\$40\.00/);
   assert.match(s, /Placed in orders, all time\$120\.00/);
   assert.doesNotMatch(s, /Snapshot made|Age: Today|read-only\)/);
-  // answer first: pot, then last buy, then this week, then next buy
-  const order = ["Pot, carried", "Last buy", "This week", "Next buy"].map((k) => s.indexOf(k));
+  // ADR 0011 reading order: the balance, then the next buy with this week's status and the last buy, then the pot
+  const order = ["Placed in orders, all time", "Next buy", "This week", "Last buy", "Pot, carried"].map((k) => s.indexOf(k));
+  assert.ok(order.every((i) => i >= 0));
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
 });
 
@@ -651,7 +652,7 @@ test("setup: rows come from snapshot fields; unknowns are Unknown, never zero", 
   assert.match(s, /Entries recorded32/);
   assert.match(s, /Account typePaper account/);
   assert.match(s, /BrokerAlpaca/);
-  assert.match(s, /ModeDemo/);
+  assert.match(s, /ModeSample data/);
   assert.match(s, /Dry runOff/);
   assert.match(s, /Buys recordedAt least one buy is recorded/);
   assert.match(s, /Newest purchase shown\d+ \w+ 2026/);
@@ -822,7 +823,7 @@ test("freshness: each datum with its own timestamp shows its age; the header car
 // ---------------------------------------------------------------- always-visible parts
 
 test("mode mark carries text and one shape for every mode; only unknown is amber", () => {
-  for (const [mode, label, tone] of [["demo", "Demo", "ink"], ["dry_run", "Dry run", "ink"], ["paper", "Paper", "ink"], ["live", "Live", "ink"], [null, "Mode unknown", "warn"]]) {
+  for (const [mode, label, tone] of [["demo", "Sample data", "ink"], ["dry_run", "Dry run", "ink"], ["paper", "Paper", "ink"], ["live", "Live", "ink"], [null, "Mode unknown", "warn"]]) {
     const b = R.renderModeBadge({ mode });
     assert.equal(text(b), label);
     assert.equal(findAll(b, (e) => /shape-/.test(e.getAttribute("class") || "")).length, 1);
@@ -1032,7 +1033,7 @@ test("partial data: only this page's unavailable values are named and linked to 
   assert.match(text(tree), /1 value on this page is not available yet and shown as Unknown: Broker cash\. See why on Setup/);
   const links = findAll(tree, (e) => e.tagName === "a").map((a) => a.getAttribute("href"));
   assert.ok(links.includes("#/setup"));
-  assert.ok(links.every((href) => ["#/setup", "#/ledger"].includes(href)));
+  assert.ok(links.every((href) => ["#/setup", "#/ledger", "#/holdings"].includes(href))); // in-page links only
   assert.doesNotMatch(text(R.renderOverview({ ...golden("healthy"), reasons: {} }, null, NOW)), /not available yet and shown/);
   const empty = text(R.renderOverview(golden("empty"), null, NOW));
   assert.match(empty, /2 values on this page are not available yet and shown as Unknown: Broker cash, Proposals waiting/);
@@ -1093,4 +1094,32 @@ test("ledger: Placed only when voided is false; null or odd voided flags read St
     assert.equal(findAll(body, (el) => /mark-positive/.test(el.getAttribute("class") || "")).length, 0, String(voided));
     assert.equal(findAll(body, (el) => el.getAttribute("class") === "mark mark-muted").length, 1, String(voided));
   }
+});
+
+test("chart: integer bars from integer cents, newest week solid, unknown weeks named not drawn", () => {
+  const base = golden("transactions");
+  const weeks = [
+    { ...base.transactions.weeks[0], start: "2026-03-02", roundup_cents: 1 },
+    { ...base.transactions.weeks[0], start: "2026-02-23", roundup_cents: 4000 },
+    { ...base.transactions.weeks[0], start: "2026-02-16", roundup_cents: null },
+    { ...base.transactions.weeks[0], start: "2026-02-09", roundup_cents: 2000 },
+  ];
+  const snap = { ...base, transactions: { ...base.transactions, weeks } };
+  const tree = R.renderOverview(snap, null, NOW);
+  const bars = findAll(tree, (e) => e.tagName === "rect" && /chart-bar/.test(e.getAttribute("class") || ""));
+  assert.equal(bars.length, 3);
+  for (const b of bars) for (const k of ["x", "y", "width", "height"]) assert.match(b.getAttribute(k), /^\d+$/, k);
+  assert.deepEqual(bars.map((b) => b.getAttribute("height")), ["190", "380", "6"]); // oldest first; tiny weeks still show
+  assert.equal(bars[2].getAttribute("class"), "chart-bar is-last");
+  assert.match(text(tree), /1 week not shown: amount unknown/);
+  const empty = R.renderOverview({ ...base, transactions: { weeks: [], older_weeks_omitted: false } }, null, NOW);
+  assert.equal(findAll(empty, (e) => e.tagName === "rect" && /chart-bar/.test(e.getAttribute("class") || "")).length, 0);
+  assert.match(text(empty), /once purchases are recorded/);
+});
+
+test("recent buys: an unclear voided flag makes the count Unknown, never 0", () => {
+  const snap = { ...golden("healthy"), recent_buys: [{ date: "2026-03-02", symbol: "VTI", cents: 500, voided: null, fill_state: null }] };
+  const t = text(R.renderOverview(snap, null, NOW));
+  assert.match(t, /Orders: Unknown/);
+  assert.doesNotMatch(t, /0 orders placed/);
 });

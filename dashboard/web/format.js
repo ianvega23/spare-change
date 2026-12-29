@@ -95,6 +95,12 @@ export function formatDate(iso, withWeekday = false) {
   return `${withWeekday ? `${WEEKDAYS[p.weekday]} ` : ""}${p.d} ${MONTHS[p.mo - 1]} ${p.y}`;
 }
 
+// "2026-03-02" -> "2 Mar" (chart labels; the year is in the table beside it)
+export function formatDayMonth(iso) {
+  const p = parseDate(iso);
+  return p ? `${p.d} ${MONTHS[p.mo - 1]}` : UNKNOWN;
+}
+
 // "2026-03-04T15:00:00Z" -> "4 Mar 2026, 15:00 UTC"
 export function formatTimestamp(iso) {
   if (typeof iso !== "string") return UNKNOWN;

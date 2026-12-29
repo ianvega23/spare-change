@@ -71,12 +71,33 @@ function barTemplate() {
   return tpl;
 }
 
+// Mirrors #tpl-chart in index.html: three grid lines, then the one bar that render.js clones per week.
+function chartTemplate() {
+  const tpl = new Element("template");
+  tpl.content = new Element("fragment");
+  const svg = new Element("svg");
+  svg.setAttribute("class", "chart");
+  svg.setAttribute("aria-hidden", "true");
+  for (const y of [399, 200, 1]) {
+    const l = new Element("line");
+    l.setAttribute("class", "chart-grid");
+    l.setAttribute("y1", y);
+    svg.append(l);
+  }
+  const r = new Element("rect");
+  r.setAttribute("class", "chart-bar");
+  svg.append(r);
+  tpl.content.append(svg);
+  return tpl;
+}
+
 export function installDocument() {
   const bar = barTemplate();
+  const chart = chartTemplate();
   globalThis.document = {
     createElement: (t) => new Element(t),
     createTextNode: (d) => new Text(d),
-    getElementById: (id) => (id === "tpl-bar" ? bar : null),
+    getElementById: (id) => (id === "tpl-bar" ? bar : id === "tpl-chart" ? chart : null),
     activeElement: null,
   };
 }

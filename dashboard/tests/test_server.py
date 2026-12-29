@@ -363,9 +363,26 @@ class WebLintTests(unittest.TestCase):
         self.assertTrue(files)
         for path in files:
             text = path.read_text(encoding="utf-8")
+            if path.suffix == ".svg":  # the SVG namespace is a name, not a request; nothing else may look like a URL
+                text = text.replace('xmlns="http://www.w3.org/2000/svg"', "", 1)
             for pattern in self.BANNED:
                 with self.subTest(file=path.name, pattern=pattern):
                     self.assertIsNone(re.search(pattern, text), f"{path.name} matches {pattern}")
+
+    def test_icons_are_plain_shapes(self):
+        icons = sorted((WEB / "icons").glob("*.svg"))
+        self.assertTrue(icons)
+        for path in icons:
+            text = path.read_text(encoding="utf-8")
+            self.assertRegex(text, r'^<svg xmlns="http://www\.w3\.org/2000/svg" viewBox="[0-9 ]+"')
+            tags = set(re.findall(r"<([a-zA-Z]+)", text))
+            self.assertLessEqual(tags, {"svg", "path", "rect", "circle"}, path.name)
+            self.assertIsNone(re.search(r"(?i)href|script|foreignObject|on[a-z]+=|url\(|style|<!|<\?|&", text), path.name)
+
+    def test_font_and_icons_are_served_with_their_types(self):
+        routes = server.build_static(WEB)
+        self.assertEqual(routes["/fonts/InterVariable.woff2"][1], "font/woff2")
+        self.assertEqual(routes["/icons/logo.svg"][1], "image/svg+xml")
 
     def test_stylesheets_use_only_tokens(self):
         for path in WEB.glob("*.css"):
