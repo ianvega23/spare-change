@@ -1,3 +1,5 @@
+> Superseded as the visual source of truth by `dashboard/DESIGN.md` (ADR 0010, private-bank ledger). Kept as a provenance record.
+
 # Design master: the Spare Change dashboard
 
 Private, local, read-only dashboard. Calm, data-dense, light and dark, accessible, no network assets.

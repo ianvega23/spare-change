@@ -54,13 +54,13 @@ export function formatBps(bps) {
   return `${negative ? "-" : ""}${whole}${frac}%`;
 }
 
-// Difference of two bps values the snapshot already gives, for display only: "+2.5 pts", "-1 pt", "0 pts".
+// Difference of two bps values the snapshot already gives, for display only: "+2.5 points", "-1 point", "0 points".
 export function formatDriftBps(committedBps, targetBps) {
   if (!isInt(committedBps) || !isInt(targetBps)) return UNKNOWN;
   const d = committedBps - targetBps;
-  if (d === 0) return "0 pts";
+  if (d === 0) return "0 points";
   const text = formatBps(d < 0 ? -d : d).replace("%", "");
-  return `${d > 0 ? "+" : "-"}${text} ${text === "1" ? "pt" : "pts"}`;
+  return `${d > 0 ? "+" : "-"}${text} ${text === "1" ? "point" : "points"}`;
 }
 
 export function parseDate(iso) {
@@ -71,6 +71,21 @@ export function parseDate(iso) {
   const probe = new Date(Date.UTC(y, mo - 1, d));
   if (probe.getUTCFullYear() !== y || probe.getUTCMonth() !== mo - 1 || probe.getUTCDate() !== d) return null;
   return { y, mo, d, weekday: probe.getUTCDay() };
+}
+
+const DAY_MS = 86400000;
+
+// ISO 8601 week of a "YYYY-MM-DD" date: "2026-03-04" -> "2026-W10". The week belongs to the year of its
+// Thursday. Integer arithmetic only (UTC midnights are whole multiples of a day). null if unparsable.
+export function isoWeek(iso) {
+  const p = parseDate(iso);
+  if (!p) return null;
+  const dow = p.weekday === 0 ? 7 : p.weekday; // Mon 1 .. Sun 7
+  const thursday = Date.UTC(p.y, p.mo - 1, p.d) + (4 - dow) * DAY_MS;
+  const year = new Date(thursday).getUTCFullYear();
+  const days = (thursday - Date.UTC(year, 0, 1)) / DAY_MS; // whole days: both are UTC midnights
+  const week = 1 + (days - (days % 7)) / 7;
+  return `${year}-W${pad2(week)}`;
 }
 
 // "2026-03-09" -> "9 Mar 2026"; withWeekday -> "Mon 9 Mar 2026".

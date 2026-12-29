@@ -9,26 +9,36 @@ import {
 } from "./render.js";
 
 const $ = (id) => document.getElementById(id);
-const state = { env: null, refreshing: false };
+const state = { env: null, refreshing: false, noticeSig: null };
+const UPDATED_CLEAR_MS = 10000;
+let updatedTimer = null;
 
 function isEnvelope(v) {
   return v !== null && typeof v === "object" && "ok" in v && "snapshot" in v && "error" in v;
 }
 
+// Only a network failure means the server did not answer. A non-OK status, a body that is not JSON, or JSON
+// that is not an envelope means it answered with something unexpected.
 async function fetchEnvelope(force) {
+  let res;
   try {
-    const res = force
+    res = force
       ? await fetch("/api/refresh", {
         method: "POST", cache: "no-store",
         headers: { "Content-Type": "application/json", "X-Spare-Site": "refresh" }, body: "{}",
       })
       : await fetch("/api/snapshot", { cache: "no-store" });
-    const env = await res.json();
-    if (isEnvelope(env)) return env;
-    return failure("bad_response");
   } catch {
     return failure("server_unreachable");
   }
+  if (!res || !res.ok) return failure("bad_response");
+  let env;
+  try {
+    env = await res.json();
+  } catch {
+    return failure("bad_response");
+  }
+  return isEnvelope(env) ? env : failure("bad_response");
 }
 
 // Keep the last good snapshot (marked stale) when the server cannot be reached or answers badly.
@@ -46,10 +56,29 @@ function incompatible(env) {
 }
 
 function setStatus(text) {
+  if (updatedTimer !== null) { clearTimeout(updatedTimer); updatedTimer = null; }
   $("status").textContent = text;
 }
 
-function paintChrome() {
+// Notices are rebuilt only when their text changes, so a timer tick never pulls focus out of a notice.
+// If a rebuild happens while focus is inside, focus moves to the first new notice, or the status line.
+function paintNotices(env, now, force) {
+  const box = $("notices");
+  const nodes = env ? renderNotices(env, now, { onRetry: () => refresh() }) : [];
+  const sig = nodes.map((n) => n.textContent).join("\n");
+  if (!force && sig === state.noticeSig) return;
+  const hadFocus = box.contains(document.activeElement);
+  state.noticeSig = sig;
+  replaceChildren(box, ...nodes);
+  if (hadFocus) focusNoticeOrStatus();
+}
+
+function focusNoticeOrStatus() {
+  const first = $("notices").firstElementChild;
+  (first || $("status")).focus();
+}
+
+function paintChrome({ tick = false } = {}) {
   const env = state.env;
   const now = Date.now();
   const full = env !== null && incompatible(env);
@@ -57,9 +86,10 @@ function paintChrome() {
   $("notices").hidden = full;
   $("caveat").hidden = full;
   if (full) return;
-  replaceChildren($("mode"), renderModeBadge(env ? env.snapshot : null));
   replaceChildren($("asof"), renderAsOf(env, now));
-  replaceChildren($("notices"), ...(env ? renderNotices(env, now, { onRetry: () => refresh() }) : []));
+  paintNotices(env, now, !tick);
+  if (tick) return;
+  replaceChildren($("mode"), renderModeBadge(env ? env.snapshot : null));
   replaceChildren($("caveat"), renderCaveat());
 }
 
@@ -112,11 +142,19 @@ function paint({ focus = false } = {}) {
 async function refresh() {
   if (state.refreshing) return;
   state.refreshing = true;
+  const fromNotice = $("notices").contains(document.activeElement);
   const button = $("refresh");
   button.setAttribute("aria-disabled", "true");
   button.textContent = "Refreshing";
   setStatus("Refreshing");
+  // Elapsed seconds on the button only; the button is not a live region, so this is not announced.
+  const started = Date.now();
+  const elapsed = setInterval(() => {
+    const ms = Date.now() - started;
+    button.textContent = `Refreshing ${(ms - (ms % 1000)) / 1000}s`;
+  }, 1000);
   state.env = await fetchEnvelope(true);
+  clearInterval(elapsed);
   state.refreshing = false;
   button.removeAttribute("aria-disabled");
   button.textContent = "Refresh";
@@ -124,13 +162,22 @@ async function refresh() {
   const env = state.env;
   if (env.error && env.stale) setStatus(`Refresh failed: ${errorInfo(env.error).title}. Showing the last good snapshot.`);
   else if (env.error) setStatus(`Refresh failed: ${errorInfo(env.error).title}.`);
-  else if (env.throttled) setStatus("Refreshes are limited to one every 10 seconds. Showing the latest snapshot.");
-  else setStatus(`Updated. As of ${formatDate(env.snapshot && env.snapshot.as_of)}.`);
+  else if (env.throttled) setStatus("A refresh ran moments ago or is still running. Showing the latest snapshot.");
+  else {
+    const text = `Updated. As of ${formatDate(env.snapshot && env.snapshot.as_of)}.`;
+    setStatus(text);
+    updatedTimer = setTimeout(() => {
+      updatedTimer = null;
+      if ($("status").textContent === text) $("status").textContent = "";
+    }, UPDATED_CLEAR_MS);
+  }
+  // After Retry in a notice, focus goes to the new notice, or to the status line if the notice is gone.
+  if (fromNotice) focusNoticeOrStatus();
 }
 
 $("refresh").addEventListener("click", () => refresh());
 window.addEventListener("hashchange", () => paint({ focus: true }));
-setInterval(() => { if (state.env) paintChrome(); }, 30000);
+setInterval(() => { if (state.env) paintChrome({ tick: true }); }, 30000);
 
 paint();
 state.env = await fetchEnvelope(false);

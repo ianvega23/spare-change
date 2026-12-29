@@ -12,30 +12,28 @@
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header id="chrome" class="top">
-    <div class="top-row">
-      <p class="brand">Spare Change</p>
-      <div id="mode"></div>
-      <div class="top-side">
-        <div id="asof"></div>
-        <button id="refresh" type="button" class="btn">Refresh</button>
+    <div class="top-inner">
+      <div class="top-row">
+        <p class="brand">Spare Change</p>
+        <div id="mode" class="top-mode"></div>
+        <div id="asof" class="top-asof"></div>
+        <button id="refresh" type="button" class="btn top-refresh">Refresh</button>
       </div>
+      <p id="status" class="status" role="status" tabindex="-1"></p>
+      <nav aria-label="Screens">
+        <a href="#/" data-route="/">Overview</a>
+        <a href="#/holdings" data-route="/holdings">Holdings</a>
+        <a href="#/ledger" data-route="/ledger">Ledger</a>
+        <a href="#/setup" data-route="/setup">Setup</a>
+      </nav>
     </div>
-    <p id="status" class="status muted" role="status"></p>
-    <nav aria-label="Screens">
-      <a href="#/" data-route="/">Overview</a>
-      <a href="#/holdings" data-route="/holdings">Holdings</a>
-      <a href="#/activity" data-route="/activity">Activity</a>
-      <a href="#/transactions" data-route="/transactions">Transactions</a>
-      <a href="#/connect" data-route="/connect">Connect</a>
-      <a href="#/health" data-route="/health">Health</a>
-    </nav>
   </header>
   <div id="notices" class="notices"></div>
-  <div id="caveat" class="caveat-wrap"></div>
   <main id="main" tabindex="-1"></main>
+  <footer id="caveat" class="foot"></footer>
   <noscript><p class="noscript">This page needs JavaScript to show your snapshot.</p></noscript>
-  <template id="tpl-stack">
-    <svg class="stack" viewBox="0 0 10000 100" preserveAspectRatio="none" role="img" focusable="false"><rect class="seg" x="0" y="0" width="0" height="100"/></svg>
+  <template id="tpl-bar">
+    <svg class="bar" viewBox="0 0 10000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="bar-track" x="0" y="25" width="10000" height="50"/><rect class="bar-fill" x="0" y="25" width="0" height="50"/><rect class="bar-tick" x="0" y="0" width="1" height="100"/></svg>
   </template>
 </body>
 </html>

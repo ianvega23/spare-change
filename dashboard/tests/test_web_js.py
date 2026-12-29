@@ -24,7 +24,8 @@ class WebHelperTests(unittest.TestCase):
             (web / "package.json").write_text('{"type":"module"}', encoding="utf-8")
             env = {k: v for k, v in os.environ.items() if k in ("PATH", "SYSTEMROOT", "TEMP", "TMP", "HOME", "USERPROFILE")}
             env.update(WEB_DIR=str(web), CONTRACT_DIR=str(ROOT / "contract"))
-            proc = subprocess.run([NODE, "--test", str(ROOT / "tests" / "js" / "web.test.mjs")], env=env,
+            suites = [str(ROOT / "tests" / "js" / name) for name in ("web.test.mjs", "app.test.mjs")]
+            proc = subprocess.run([NODE, "--test", *suites], env=env,
                                   capture_output=True, text=True, timeout=120, cwd=tmp)
         self.assertEqual(proc.returncode, 0, proc.stdout[-4000:] + proc.stderr[-2000:])
 
@@ -64,13 +65,66 @@ class ConnectTabSourceTests(unittest.TestCase):
                 for pat in (r"\bfetch\(", r"XMLHttpRequest", r"WebSocket", r"EventSource", r"sendBeacon"):
                     self.assertIsNone(re.search(pat, text), f"{name} matches {pat}")
 
-    def test_nav_has_six_items_with_connect(self):
+    def test_nav_has_four_items(self):
         import re
         html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
         nav = re.search(r"<nav[^>]*>(.*?)</nav>", html, re.S).group(1)
-        routes = re.findall(r'data-route="([^"]+)"', nav)
-        self.assertEqual(routes, ["/", "/holdings", "/activity", "/transactions", "/connect", "/health"])
-        self.assertIn('<a href="#/connect" data-route="/connect">Connect</a>', nav)
+        links = re.findall(r'<a href="#([^"]+)" data-route="([^"]+)">([^<]+)</a>', nav)
+        self.assertEqual(links, [("/", "/", "Overview"), ("/holdings", "/holdings", "Holdings"),
+                                 ("/ledger", "/ledger", "Ledger"), ("/setup", "/setup", "Setup")])
+
+
+class VisualSystemSourceTests(unittest.TestCase):
+    """ADR 0010: ruled sheets and status marks; no chips, no blue info tone, no shadows; tokens only."""
+
+    WEB = ROOT / "web"
+
+    def test_web_holds_only_the_known_files(self):
+        names = sorted(p.name for p in self.WEB.iterdir() if p.is_file())
+        self.assertEqual(names, ["app.js", "copy.js", "dom.js", "format.js", "index.html", "render.js", "styles.css", "tokens.css"])
+
+    def test_no_chip_or_info_tone_left(self):
+        import re
+        for p in self.WEB.iterdir():
+            text = p.read_text(encoding="utf-8")
+            for pat in (r"\bchips?\b", r"\b(notice|mark|chip|color)-info\b", r"tone:\s*\"info\"", r"\"info\"",
+                        r"--color-info", r"--color-accent-soft", r"--color-border", r"--radius-(lg|pill)", r"--shadow",
+                        r"box-shadow", r"\bfont-face\b", r"\burl\("):
+                self.assertIsNone(re.search(pat, text), f"{p.name} matches {pat}")
+
+    def test_styles_use_only_defined_tokens(self):
+        import re
+        tokens = (self.WEB / "tokens.css").read_text(encoding="utf-8")
+        styles = (self.WEB / "styles.css").read_text(encoding="utf-8")
+        defined = set(re.findall(r"(--[a-z0-9-]+)\s*:", tokens)) | set(re.findall(r"(--[a-z0-9-]+)\s*:", styles))
+        used = set(re.findall(r"var\((--[a-z0-9-]+)", styles))
+        self.assertTrue(used)
+        self.assertEqual(sorted(used - defined), [])
+
+    def test_type_and_measure_rules(self):
+        styles = (self.WEB / "styles.css").read_text(encoding="utf-8")
+        tokens = (self.WEB / "tokens.css").read_text(encoding="utf-8")
+        self.assertIn('--font-serif: "Iowan Old Style", "Sitka Text", Charter, Georgia, serif;', tokens)
+        self.assertIn("--numeric: lining-nums tabular-nums;", tokens)
+        self.assertIn("--measure-prose: 60ch;", tokens)
+        self.assertIn("text-wrap: pretty", styles)
+        self.assertIn("p { max-width: var(--measure-prose); }", styles)
+        self.assertIn("flex-wrap: nowrap", styles)  # one-row nav
+        self.assertEqual(styles.count("var(--font-serif)"), 2)  # page title and headline figure only
+
+    def test_status_line_is_never_display_none(self):
+        import re
+        styles = re.sub(r"/\*.*?\*/", "", (self.WEB / "styles.css").read_text(encoding="utf-8"), flags=re.S)
+        for rule in re.finditer(r"([^{}]+)\{([^}]*)\}", styles):
+            selectors, body = rule.group(1), rule.group(2)
+            if re.search(r"(^|[\s,])(\.status|#status)\b(?!-)", selectors):
+                self.assertNotRegex(body, r"display\s*:\s*none", selectors.strip())
+                self.assertNotRegex(body, r"visibility\s*:\s*hidden", selectors.strip())
+
+    def test_caveat_footer_sits_below_main(self):
+        html = (self.WEB / "index.html").read_text(encoding="utf-8")
+        self.assertLess(html.index("<main"), html.index('<footer id="caveat"'))
+        self.assertNotIn('class="caveat-wrap"', html)
 
 
 class ContractFixturesTests(unittest.TestCase):
