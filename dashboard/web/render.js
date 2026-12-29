@@ -15,7 +15,7 @@ import {
   COPY_FALLBACK, BANK_NAMES, BANK_STATUS, TARGETS_STATUS, BROKER_NAMES, ALPACA_ENVS, FIELD_LABELS, FIELD_OTHER,
   FUND_NAMES, FUND_NAME_UNKNOWN, TARGET_CHECK_ERRORS, TARGETS_INTRO, TARGETS_NOT_ADVICE, TARGETS_LOCKED,
   TARGETS_NO_RULES, TARGETS_PASS, TARGETS_SAVE_HOW, TARGETS_BAD_NUMBER, TARGETS_EMPTY, TARGETS_CHECKING,
-  TARGETS_UNREACHABLE,
+  TARGETS_UNREACHABLE, STALE_NEXT_HOSTED, HOSTED_SETUP,
 } from "./copy.js";
 
 export const PAGE_AGE_NOTICE_S = 600;
@@ -164,7 +164,7 @@ export function renderNotices(env, nowMs, ctx = {}) {
     const lr = snap.last_run || {};
     const days = isInt(lr.age_days) && snap.freshness.stale_reason === "run_old"
       ? ` Last run: ${plural(lr.age_days, "day", "days")} ago.` : "";
-    const next = lookup(STALE_NEXT, snap.freshness.stale_reason) || "refresh, then check your invest job.";
+    const next = lookup(ctx.hosted ? STALE_NEXT_HOSTED : STALE_NEXT, snap.freshness.stale_reason) || "refresh, then check your invest job.";
     out.push(notice("warn", "triangle", "This snapshot is stale", `${why}${days} Next step: ${next}`));
   }
   if (snap && env.identity_changed) {
@@ -505,8 +505,16 @@ function checksSheet(snap, nowMs) {
         isInt(pending) && pending > 0 ? "This site cannot approve or skip them." : (isInt(pending) ? null : reason(snap, "proposals.pending_count")))));
 }
 
-function firstRunSheet(snap) {
+function firstRunSheet(snap, ctx = {}) {
   if (snap.ledger_events !== 0) return null;
+  if (ctx.hosted) {
+    return sheet("First run",
+      h("p", null, "Nothing has been recorded yet, so most numbers here are empty."),
+      h("ol", { class: "steps" },
+        h("li", null, h("a", { href: "/account/" }, "Connect Alpaca"), " and ", h("a", { href: "/bank/" }, "link your bank"), "."),
+        h("li", null, h("a", { href: "/targets/" }, "Choose your targets"), "."),
+        h("li", null, "Sync your purchases on the ", h("a", { href: "/bank/" }, "Bank page"), ", then press Refresh.")));
+  }
   return sheet("First run",
     h("p", null, "Nothing has been recorded yet, so most numbers here are empty. That is expected before the invest job has run."),
     h("ol", { class: "steps" },
@@ -552,11 +560,11 @@ function alertsSheet(snap, { linkLedger = false } = {}) {
   })));
 }
 
-export function renderOverview(snap, env, nowMs = Date.now()) {
+export function renderOverview(snap, env, nowMs = Date.now(), ctx = {}) {
   const alerts = h("div", { class: "half" }, alertsSheet(snap, { linkLedger: true }));
   return pageWithSub("Overview", h("span", null, "Your round-ups and buys, as of ", timeEl(snap.as_of, formatDate(snap.as_of)), "."),
     executionLine(snap),
-    firstRunSheet(snap),
+    firstRunSheet(snap, ctx),
     h("div", { class: "dash" },
       heroCard(snap),
       nextBuyCard(snap),
@@ -785,6 +793,11 @@ function targetsForm(snap, rules, t) {
 }
 
 function targetsSheet(snap, status, ctx) {
+  if (ctx && ctx.hosted) {  // the hosted app saves targets on its own page, with an authenticator code
+    if (status === "valid") return h("p", { class: "muted" }, h("a", { href: "/targets/" }, "Change targets"), " (needs your authenticator code)");
+    return sheet("Targets", emptyBlock(status === "invalid" ? "Targets are invalid" : "No targets yet",
+      "Without valid targets nothing is bought."), h("p", null, h("a", { href: "/targets/" }, "Set targets")));
+  }
   if (status === "none") {
     const rules = targetRules(snap);
     if (rules && ctx && ctx.targets && typeof ctx.targets.check === "function") return targetsForm(snap, rules, ctx.targets);
@@ -1211,17 +1224,23 @@ export function renderHealth(snap, env, nowMs) {
         h("td", null, lookup(NULL_REASONS, v) || "Other")))))));
 }
 
-export function renderSetupPage(snap, env, nowMs = Date.now()) {
-  return page("Setup and health", renderConnect(snap, env, nowMs), renderHealth(snap || {}, env, nowMs));
+function renderHostedSetup() {
+  return sheet("Your account",
+    h("ul", { class: "rows" }, ...HOSTED_SETUP.map((s) => h("li", null,
+      h("span", { class: "row-main" }, h("a", { href: s.href }, s.title), h("span", { class: "note" }, s.text))))));
+}
+
+export function renderSetupPage(snap, env, nowMs = Date.now(), ctx = {}) {
+  return page("Setup and health", ctx.hosted ? renderHostedSetup() : renderConnect(snap, env, nowMs), renderHealth(snap || {}, env, nowMs));
 }
 
 // ---------------------------------------------------------------- routes
 
 export const SCREENS = {
-  "/": { title: "Overview", render: (snap, env, nowMs) => renderOverview(snap, env, nowMs) },
+  "/": { title: "Overview", render: (snap, env, nowMs, ctx) => renderOverview(snap, env, nowMs, ctx) },
   "/holdings": { title: "Holdings", render: (snap, env, nowMs, ctx) => renderHoldings(snap, ctx) },
   "/ledger": { title: "Ledger", render: (snap, env, nowMs) => renderLedger(snap, env, nowMs) },
-  "/setup": { title: "Setup and health", render: (snap, env, nowMs) => renderSetupPage(snap, env, nowMs) },
+  "/setup": { title: "Setup and health", render: (snap, env, nowMs, ctx) => renderSetupPage(snap, env, nowMs, ctx) },
 };
 
 // Old links keep working. The hash is not rewritten; the nav marks the page it resolves to.

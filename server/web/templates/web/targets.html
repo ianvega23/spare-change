@@ -1,0 +1,27 @@
+{% extends "web/base.html" %}
+{% block title %}Targets{% endblock %}
+{% block main %}
+<div class="page">
+  <div class="page-head">
+    <h1 id="page-title">Targets</h1>
+    <p class="page-sub">How each buy is split. Choose at least {{ min }} funds, none above {{ cap }}%, whole percents that add up to 100. The fund list is the project's example allowlist; it is not advice.</p>
+  </div>
+  {% if message %}<div class="notice notice-ink" role="status"><div class="notice-body"><p class="notice-title">{{ message }}</p></div></div>{% endif %}
+  {% if errors %}<div class="notice notice-warn" role="alert"><div class="notice-body"><p class="notice-title">Not saved</p>{% for e in errors %}<p>{{ e }}</p>{% endfor %}</div></div>{% endif %}
+  <form class="sheet" method="post" action="/targets/">
+    {% csrf_token %}
+    <table class="data targets-form">
+      <caption class="sr-only">Percent for each allowed fund</caption>
+      <thead><tr><th scope="col">Fund</th><th scope="col">What it holds</th><th scope="col" class="num">Percent</th></tr></thead>
+      <tbody>{% for sym, name, value in rows %}
+        <tr><th scope="row" id="sym-{{ sym }}">{{ sym }}</th><td id="name-{{ sym }}">{{ name }}</td>
+          <td class="num"><input class="pct-field" type="number" min="0" max="100" step="1" inputmode="numeric" name="pct-{{ sym }}" value="{{ value }}" aria-labelledby="sym-{{ sym }} name-{{ sym }}"><span class="pct-sign" aria-hidden="true">%</span></td></tr>
+      {% endfor %}</tbody>
+      <tfoot><tr><th scope="row">Total last saved or entered</th><td></td><td class="num fig">{{ total }}%</td></tr></tfoot>
+    </table>
+    <p><label for="code">Code from your authenticator app</label><br><input class="pct-field" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" required></p>
+    <p><button class="btn" type="submit">{% if has_targets %}Save changes{% else %}Save targets{% endif %}</button></p>
+    <p class="muted">Saving checks everything against the guardrails first. Changing targets never places an order; the next buy follows them.</p>
+  </form>
+</div>
+{% endblock %}

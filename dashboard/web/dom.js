@@ -6,6 +6,9 @@ const ATTRS = new Set(["class", "href", "type", "id", "role", "tabindex", "scope
   "aria-disabled", "aria-live", "aria-hidden", "aria-busy", "aria-describedby", "colspan", "step", "inputmode",
   "autocomplete", "aria-invalid"]);
 
+// The hosted app's own pages (docs/adr/0012): the only links that leave the hash routes, all same-origin.
+export const HOSTED_LINKS = new Set(["/account/", "/bank/", "/buy/", "/targets/", "/activity/"]);
+
 export function h(tag, attrs, ...children) {
   const el = document.createElement(tag);
   setAttrs(el, attrs || {});
@@ -17,7 +20,7 @@ export function setAttrs(el, attrs) {
   for (const [k, v] of Object.entries(attrs)) {
     if (v === null || v === undefined || v === false) continue;
     if (!ATTRS.has(k)) throw new Error(`attribute not allowed: ${k}`);
-    if (k === "href" && !(typeof v === "string" && v.startsWith("#"))) throw new Error("href must be an in-page # link");
+    if (k === "href" && !(typeof v === "string" && (v.startsWith("#") || HOSTED_LINKS.has(v)))) throw new Error("href must be an in-page # link");
     el.setAttribute(k, v === true ? "" : String(v));
   }
   return el;

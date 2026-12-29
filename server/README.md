@@ -57,3 +57,10 @@ bank, valid targets, at least two dry runs that showed a plan, and a code from y
 Optional email: `SPARE_SMTP_HOST`, `SPARE_SMTP_PORT`, `SPARE_SMTP_USER`, `SPARE_SMTP_PASSWORD`, `SPARE_SMTP_FROM`,
 `SPARE_SMTP_TO`.
 
+## Dashboard and targets (phase 6)
+
+After sign-in, `/` is the dashboard from `dashboard/web` in hosted mode. Its numbers come from `/api/snapshot`, built
+from `SPARE_STATE_DIR` by the same snapshot builder as the local dashboard; the mode shown follows the app's
+real-orders switch. Setup links to the app's pages: Alpaca, Bank, Targets, Weekly buy and Activity. Targets are
+saved on `/targets/`, checked by the guardrails and only with a code from your authenticator app.
+

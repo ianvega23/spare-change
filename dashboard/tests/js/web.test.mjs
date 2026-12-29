@@ -1123,3 +1123,29 @@ test("recent buys: an unclear voided flag makes the count Unknown, never 0", () 
   assert.match(t, /Orders: Unknown/);
   assert.doesNotMatch(t, /0 orders placed/);
 });
+
+test("hosted mode: Setup links to the app's pages, targets link to /targets/, stale notice points at the Buy page", () => {
+  const ctx = { hosted: true };
+  const setup = R.renderSetupPage(golden("healthy"), env(golden("healthy")), NOW, ctx);
+  const links = findAll(setup, (e) => e.tagName === "a").map((a) => a.getAttribute("href"));
+  for (const href of ["/account/", "/bank/", "/targets/", "/buy/", "/activity/"]) assert.ok(links.includes(href), href);
+  assert.doesNotMatch(text(setup), /gh auth login|python -m spare enroll/);
+  const local = R.renderSetupPage(golden("healthy"), env(golden("healthy")), NOW);
+  assert.match(text(local), /python -m spare enroll/);
+  const holdings = R.renderHoldings(golden("empty"), ctx);
+  assert.equal(findAll(holdings, (e) => e.tagName === "input").length, 0);
+  assert.ok(findAll(holdings, (e) => e.tagName === "a").some((a) => a.getAttribute("href") === "/targets/"));
+  const stale = R.renderNotices(env(golden("stale")), NOW, ctx)[0];
+  assert.match(text(stale), /Buy page/);
+  assert.doesNotMatch(text(stale), /GitHub Actions|private copy/);
+  const first = R.renderOverview(golden("empty"), null, NOW, ctx);
+  assert.match(text(first), /Connect Alpaca/);
+});
+
+test("links may only be in-page hashes or the hosted app's fixed pages", async () => {
+  const { h } = await web("dom.js");
+  for (const ok of ["#/", "/account/", "/bank/", "/buy/", "/targets/", "/activity/"]) assert.doesNotThrow(() => h("a", { href: ok }));
+  for (const bad of ["/admin/", "https://evil.example/", "//evil.example/", "/targets", "javascript:alert(1)", "/account/../x"]) {
+    assert.throws(() => h("a", { href: bad }), /href/);
+  }
+});
