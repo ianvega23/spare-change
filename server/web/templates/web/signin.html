@@ -1,0 +1,18 @@
+{% extends "web/base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block main %}
+<div class="page full signin">
+  <div class="page-head">
+    <p class="brand"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">Spare Change</span></p>
+    <h1 id="page-title">Sign in</h1>
+  </div>
+  <form class="sheet" method="post" action="/signin/" autocomplete="on">
+    {% csrf_token %}
+    {% if error %}<p class="notice notice-danger" role="alert">{{ error }}</p>{% endif %}
+    <p><label for="username">Username</label><br><input class="pct-field field-wide" id="username" name="username" autocomplete="username" required></p>
+    <p><label for="password">Password</label><br><input class="pct-field field-wide" id="password" name="password" type="password" autocomplete="current-password" required></p>
+    <p><label for="code">Code from your authenticator app</label><br><input class="pct-field field-wide" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" required></p>
+    <p><button class="btn" type="submit">Sign in</button></p>
+  </form>
+</div>
+{% endblock %}

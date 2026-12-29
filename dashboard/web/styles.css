@@ -493,3 +493,8 @@ p.narrow-only { display: flex; }
 .check-row { margin-top: var(--space-5); }
 .check-result { display: grid; gap: var(--space-3); margin-top: var(--space-4); }
 .check-result:empty { margin-top: 0; }
+
+/* ---- hosted app forms (server/, ADR 0012) */
+.field-wide { width: 100%; max-width: 40ch; text-align: left; }
+form.sheet label { font-weight: var(--weight-medium); }
+.page.full.signin { max-width: 48ch; justify-items: stretch; }
