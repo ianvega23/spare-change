@@ -24,7 +24,7 @@ class WebHelperTests(unittest.TestCase):
             (web / "package.json").write_text('{"type":"module"}', encoding="utf-8")
             env = {k: v for k, v in os.environ.items() if k in ("PATH", "SYSTEMROOT", "TEMP", "TMP", "HOME", "USERPROFILE")}
             env.update(WEB_DIR=str(web), CONTRACT_DIR=str(ROOT / "contract"))
-            suites = [str(ROOT / "tests" / "js" / name) for name in ("web.test.mjs", "app.test.mjs")]
+            suites = [str(ROOT / "tests" / "js" / name) for name in ("web.test.mjs", "app.test.mjs", "targets.test.mjs")]
             proc = subprocess.run([NODE, "--test", *suites], env=env,
                                   capture_output=True, text=True, timeout=120, cwd=tmp)
         self.assertEqual(proc.returncode, 0, proc.stdout[-4000:] + proc.stderr[-2000:])
@@ -42,7 +42,8 @@ class WebSourceRulesTests(unittest.TestCase):
 
 
 class ConnectTabSourceTests(unittest.TestCase):
-    """The Connect tab is read-only: no form, no text field, no password field, no extra network call."""
+    """The site is read-only: no form, no text field, no password field, no extra network call. The one
+    exception (ADR 0008) is the Targets form: number inputs in render.js only, checked through one route."""
 
     @staticmethod
     def sources():
@@ -54,13 +55,29 @@ class ConnectTabSourceTests(unittest.TestCase):
                     r"\bpassword\b", r"createElement\(\s*[\"'](input|textarea|form|select)")
         for name, text in self.sources().items():
             for pat in patterns:
+                if name == "render.js" and pat == r"\binput\b":
+                    continue  # the Targets form, pinned exactly by the next test
                 self.assertIsNone(re.search(pat, text, re.I), f"{name} matches {pat}")
+
+    def test_the_only_input_is_the_targets_percent_field(self):
+        import re
+        text = (ROOT / "web" / "render.js").read_text(encoding="utf-8")
+        calls = re.findall(r'h\(\s*"input"\s*,\s*\{([^}]*)\}', text)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(re.findall(r"""h\(\s*["'`]input["'`]""", text)), 1)  # any quote style
+        self.assertEqual(len(re.findall(r"""["'`]input["'`]""", text)), 2)
+        self.assertRegex(calls[0], r'\btype:\s*"number"')
+        self.assertRegex(calls[0], r'class:\s*"pct-field"')
+        self.assertEqual(len(re.findall(r'"input"', text)), 2)  # the element and its "input" event, nothing else
+        self.assertIsNone(re.search(r"\b(type|inputmode):\s*\"(text|password|email|search|tel|url)\"", text))
 
     def test_only_the_snapshot_and_refresh_requests(self):
         import re
         for name, text in self.sources().items():
             if name == "app.js":
-                self.assertEqual(sorted(set(re.findall(r'fetch\(\s*"([^"]+)"', text))), ["/api/refresh", "/api/snapshot"])
+                self.assertEqual(sorted(set(re.findall(r'fetch\(\s*"([^"]+)"', text))),
+                                 ["/api/refresh", "/api/snapshot", "/api/targets/check"])
+                self.assertEqual(len(re.findall(r"\bfetch\(", text)), 3)
             else:
                 for pat in (r"\bfetch\(", r"XMLHttpRequest", r"WebSocket", r"EventSource", r"sendBeacon"):
                     self.assertIsNone(re.search(pat, text), f"{name} matches {pat}")

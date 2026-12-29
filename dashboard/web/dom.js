@@ -3,7 +3,8 @@
 
 const ATTRS = new Set(["class", "href", "type", "id", "role", "tabindex", "scope", "datetime", "value", "max",
   "min", "for", "viewBox", "x", "y", "width", "height", "aria-label", "aria-labelledby", "aria-current",
-  "aria-disabled", "aria-live", "aria-hidden", "aria-busy", "aria-describedby", "colspan"]);
+  "aria-disabled", "aria-live", "aria-hidden", "aria-busy", "aria-describedby", "colspan", "step", "inputmode",
+  "autocomplete", "aria-invalid"]);
 
 export function h(tag, attrs, ...children) {
   const el = document.createElement(tag);

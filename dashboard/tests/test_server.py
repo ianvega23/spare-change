@@ -165,6 +165,42 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.req("POST", "/api/refresh", headers={**self.good_post,
                                                                     "Transfer-Encoding": "chunked"})[0], 400)
 
+    @property
+    def check_post(self):
+        return {**self.good_post, "X-Spare-Site": "targets-check"}
+
+    def test_targets_check_route(self):
+        body = json.dumps({"weights_bps": {"VTI": 3500, "VXUS": 2000, "BND": 2000, "SGOV": 1500, "VNQ": 1000}}).encode()
+        status, headers, out = self.req("POST", "/api/targets/check",
+                                        headers={**self.check_post, "Content-Length": str(len(body))}, body=body)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(out), {"answer": {"ok": True, "errors": []}, "error": None})
+        for h in headers:
+            self.assertFalse(h.lower().startswith("access-control-"), h)
+
+    def test_targets_check_is_guarded_like_refresh(self):
+        p = self.port
+        body = b'{"weights_bps": {"VTI": 10000}}'
+        good = {**self.check_post, "Content-Length": str(len(body))}
+        for origin in ("null", "http://evil.com:8765", f"http://127.0.0.1.evil.com:{p}", ""):
+            with self.subTest(origin=origin):
+                self.assertEqual(self.req("POST", "/api/targets/check", headers={**good, "Origin": origin}, body=body)[0], 403)
+        no_origin = {k: v for k, v in good.items() if k != "Origin"}
+        self.assertEqual(self.req("POST", "/api/targets/check", headers=no_origin, body=body)[0], 403)
+        self.assertEqual(self.req("POST", "/api/targets/check", headers={**good, "X-Spare-Site": "refresh"}, body=body)[0], 403)
+        self.assertEqual(self.req("POST", "/api/refresh", headers={**self.good_post, "X-Spare-Site": "targets-check"})[0], 403)
+        self.assertEqual(self.req("POST", "/api/targets/check", headers={**good, "Content-Type": "text/plain"}, body=body)[0], 403)
+        self.assertEqual(self.req("POST", "/api/targets/check", host="evil.com:8765", headers=good, body=body)[0], 403)
+        self.assertEqual(self.req("POST", "/api/targets/check", headers={**good, "Content-Length": "2049"})[0], 413)
+        self.assertEqual(self.req("POST", "/api/targets/check", headers={**good, "Transfer-Encoding": "chunked"})[0], 400)
+        self.assertEqual(self.req("GET", "/api/targets/check")[0], 404)
+
+    def test_duplicate_marker_header_refused(self):
+        raw = (f"POST /api/refresh HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nOrigin: http://127.0.0.1:{self.port}\r\n"
+               "Content-Type: application/json\r\nX-Spare-Site: refresh\r\nX-Spare-Site: refresh\r\n"
+               "Content-Length: 0\r\n\r\n").encode()
+        self.assertIn(b" 403 ", self.raw(raw).split(b"\r\n", 1)[0] + b" ")
+
     def test_methods(self):
         self.assertEqual(self.req("POST", "/api/snapshot", headers=self.good_post)[0], 404)
         self.assertEqual(self.req("PUT", "/", headers={"Content-Length": "0"})[0], 405)

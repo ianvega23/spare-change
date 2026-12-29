@@ -29,11 +29,21 @@ FAILURES = {
 }
 
 _EXPORTER = '''\
-import json, sys
+import json, subprocess, sys
 from pathlib import Path
 
 here = Path(__file__).resolve().parent.parent
 plan = json.loads((here / "plan.json").read_text(encoding="utf-8"))
+if sys.argv[1:3] == ["targets", "check"]:
+    # The real check, against a real fixture state folder, so answers come from the real guard.
+    if not plan.get("real_repo") or not plan.get("state_dir"):
+        sys.stderr.write(json.dumps({"error": "state_unreadable"}))
+        sys.exit(3)
+    r = subprocess.run([sys.executable, "-m", "spare", "targets", "check", "--state-dir", plan["state_dir"]],
+                       cwd=plan["real_repo"], input=sys.stdin.buffer.read(), capture_output=True, timeout=9)
+    sys.stdout.buffer.write(r.stdout)
+    sys.stderr.buffer.write(r.stderr)
+    sys.exit(r.returncode)
 counter = here / "calls.txt"
 calls = int(counter.read_text()) if counter.exists() else 0
 counter.write_text(str(calls + 1))
@@ -60,9 +70,24 @@ def build(site_root: Path, fixture: str, fail: str | None = None, after_first: b
     (tmp / "spare" / "__main__.py").write_text(_EXPORTER, encoding="utf-8")
     (tmp / ".git").mkdir()
     shutil.copyfile(source, tmp / "snapshot.json")
+    real_repo, state_dir = _real_fixture_state(site_root, fixture, tmp)
     (tmp / "plan.json").write_text(
-        json.dumps({"fail": list(FAILURES[fail]) if fail else None, "after_first": after_first}), encoding="utf-8")
+        json.dumps({"fail": list(FAILURES[fail]) if fail else None, "after_first": after_first,
+                    "real_repo": real_repo, "state_dir": state_dir}), encoding="utf-8")
     return tmp
+
+
+def _real_fixture_state(site_root: Path, fixture: str, tmp: Path) -> tuple[str | None, str | None]:
+    """For the Targets check: the spare-change copy this dashboard sits in, and a fixture state folder
+    written by its own `spare fixtures`. (None, None) when the dashboard is not inside a copy."""
+    repo = site_root.resolve().parent
+    if fixture == "incompatible" or not (repo / "spare" / "targets_cli.py").is_file():
+        return None, None
+    import subprocess
+    out = tmp / "state"
+    r = subprocess.run([sys.executable, "-m", "spare", "fixtures", "--out", str(out), "--scenario", fixture],
+                       cwd=repo, capture_output=True, timeout=30)
+    return (str(repo), str(out)) if r.returncode == 0 else (None, None)
 
 
 def fixture_config(cfg: Config, fixture: str, fail: str | None, after_first: bool) -> Config:

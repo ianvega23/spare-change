@@ -325,3 +325,16 @@ p.narrow-only { display: flex; }
 .skel-figure { height: var(--space-8); width: 40%; }
 .skel-line { height: var(--space-5); width: 70%; }
 .skel-block { height: calc(var(--space-8) * 3); }
+
+/* ---- targets form (ADR 0008): one quiet field per fund, total under a rule */
+.pct-field {
+  width: calc(var(--space-8) + var(--space-6)); min-height: var(--tap-min); padding: 0 var(--space-3);
+  font: inherit; font-variant-numeric: var(--numeric); text-align: right; color: var(--color-text);
+  background: var(--color-surface); border: var(--border-width) solid var(--color-rule); border-radius: var(--radius-sm);
+}
+.pct-field:hover { border-color: var(--color-accent); }
+.pct-sign { margin-left: var(--space-2); color: var(--color-text-muted); }
+.targets-form tfoot th, .targets-form tfoot td { border-top: var(--border-width) solid var(--color-rule); padding-top: var(--space-4); }
+.check-row { margin-top: var(--space-5); }
+.check-result { display: grid; gap: var(--space-3); margin-top: var(--space-4); }
+.check-result:empty { margin-top: 0; }

@@ -13,6 +13,9 @@ import {
   STATE_SOURCES, FILL_STATES, STALE_NEXT, TX_STATUS, TX_STATUS_UNKNOWN, TX_LEGEND, errorInfo, lookup,
   CONNECT_NOTICE, CONNECT_SECRETS_NOTE, CONNECT_LINK_UNREPORTED, CONNECT_SECRET_NAMES, CONNECT_STEPS, COPY_DONE,
   COPY_FALLBACK, BANK_NAMES, BANK_STATUS, TARGETS_STATUS, BROKER_NAMES, ALPACA_ENVS, FIELD_LABELS, FIELD_OTHER,
+  FUND_NAMES, FUND_NAME_UNKNOWN, TARGET_CHECK_ERRORS, TARGETS_INTRO, TARGETS_NOT_ADVICE, TARGETS_LOCKED,
+  TARGETS_NO_RULES, TARGETS_PASS, TARGETS_SAVE_HOW, TARGETS_BAD_NUMBER, TARGETS_EMPTY, TARGETS_CHECKING,
+  TARGETS_UNREACHABLE,
 } from "./copy.js";
 
 export const PAGE_AGE_NOTICE_S = 600;
@@ -517,13 +520,167 @@ function holdingsList(snap, rows, showMarket, status) {
   }));
 }
 
-export function renderHoldings(snap) {
+// ---------------------------------------------------------------- Holdings: starting targets (ADR 0008)
+// The page never decides whether targets are allowed: `spare targets check` does, through the bridge. It only
+// adds up the typed percents for the running total, and shows a save command once the check said yes for
+// exactly the weights on screen. Saving is `spare targets set`, in a terminal, which re-checks everything.
+
+const SYMBOL_OK = /^[A-Z][A-Z0-9.]{0,9}$/;
+const PERCENT_OK = /^\d{1,3}$/;
+
+export function targetRules(snap) {
+  const r = snap && snap.target_rules;
+  if (!r || typeof r !== "object" || !Array.isArray(r.allowed)) return null;
+  const allowed = r.allowed.filter((s) => typeof s === "string" && SYMBOL_OK.test(s)).slice(0, 50);
+  if (allowed.length === 0 || !isInt(r.min_holdings) || !isInt(r.max_etf_bps)) return null;
+  return { allowed, min: r.min_holdings, capPct: (r.max_etf_bps - (r.max_etf_bps % 100)) / 100 };
+}
+
+// {weights_bps} for the typed percents, or a message. Blank counts as 0; zero rows are left out.
+export function draftWeights(draft, allowed) {
+  const weights = {};
+  for (const sym of allowed) {
+    const raw = typeof draft[sym] === "string" ? draft[sym].trim() : "";
+    if (raw === "") continue;
+    if (!PERCENT_OK.test(raw) || Number(raw) > 100) return { error: TARGETS_BAD_NUMBER };
+    if (Number(raw) > 0) weights[sym] = Number(raw) * 100;
+  }
+  if (Object.keys(weights).length === 0) return { error: TARGETS_EMPTY };
+  return { weights };
+}
+
+function rulesKey(rules) {
+  return `${rules.allowed.join(",")}|${rules.min}|${rules.capPct}`;
+}
+
+export function weightsKey(weights) {
+  return Object.keys(weights).sort().map((s) => `${s}=${weights[s]}`).join(" ");
+}
+
+export function saveCommand(weights) {
+  const tokens = Object.keys(weights).sort().map((s) => `${s}=${weights[s]}`);
+  if (tokens.length === 0 || !tokens.every((t) => /^[A-Z][A-Z0-9.]{0,9}=\d{1,5}$/.test(t))) return null;
+  return `python -m spare targets set ${tokens.join(" ")}`;
+}
+
+export function checkErrorText(e, rules) {
+  const code = e && typeof e.code === "string" && Object.prototype.hasOwnProperty.call(TARGET_CHECK_ERRORS, e.code) ? e.code : "other";
+  const sym = e && typeof e.symbol === "string" && SYMBOL_OK.test(e.symbol) ? e.symbol : "One fund";
+  return TARGET_CHECK_ERRORS[code].replace("{sym}", sym).replace("{cap}", String(rules.capPct)).replace("{min}", String(rules.min));
+}
+
+function typedTotal(draft, allowed) {
+  let total = 0;
+  for (const sym of allowed) {
+    const raw = typeof draft[sym] === "string" ? draft[sym].trim() : "";
+    if (raw === "") continue;
+    if (!PERCENT_OK.test(raw)) return null;
+    total += Number(raw);
+  }
+  return total;
+}
+
+function totalText(total) {
+  return total === null ? "Check the numbers" : `${total}% of 100%`;
+}
+
+function checkResultNodes(t, rules) {
+  const r = t.result;
+  if (!r) return [];
+  if (r.local) return [h("p", null, r.local)];
+  // Shown only while it is about exactly the numbers on screen, under the rules of the snapshot on screen
+  // (a refresh can change target_rules; any edit clears it too).
+  const current = draftWeights(t.draft, rules.allowed);
+  if (current.error || weightsKey(current.weights) !== r.key || r.rulesKey !== rulesKey(rules)) return [];
+  if (r.error) return [h("p", null, h("strong", null, "Not checked. "), r.error)];
+  const a = r.answer;
+  if (a && a.ok === true && Array.isArray(a.errors) && a.errors.length === 0) {
+    const cmd = saveCommand(r.weights);
+    return [mark("positive", "circle", TARGETS_PASS), cmd ? h("p", null, TARGETS_SAVE_HOW) : null, cmd ? copyControl(cmd) : null];
+  }
+  const errs = a && Array.isArray(a.errors) ? a.errors : [];
+  return [mark("warn", "triangle", "These targets are not allowed yet"),
+    h("ul", { class: "plain" }, ...(errs.length ? errs : [{}]).map((e) => h("li", null, checkErrorText(e, rules))))];
+}
+
+function targetsForm(snap, rules, t) {
+  const result = h("div", { class: "check-result", "aria-live": "polite" });
+  const total = h("td", { class: "num fig", id: "targets-total" }, totalText(typedTotal(t.draft, rules.allowed)));
+  const showResult = () => replaceChildren(result, ...checkResultNodes(t, rules));
+  const rows = rules.allowed.map((sym) => {
+    const id = `target-${sym}`;
+    const input = h("input", {
+      type: "number", id, min: "0", max: String(rules.capPct), step: "1", inputmode: "numeric", autocomplete: "off",
+      class: "pct-field", "aria-labelledby": `${id}-sym ${id}-name`, "aria-describedby": "targets-total-label",
+      value: typeof t.draft[sym] === "string" ? t.draft[sym] : null,
+    });
+    input.addEventListener("input", () => {
+      t.draft[sym] = input.value;
+      t.result = null;
+      replaceChildren(total, totalText(typedTotal(t.draft, rules.allowed)));
+      showResult();
+    });
+    return h("tr", null,
+      h("th", { scope: "row", id: `${id}-sym` }, sym),
+      h("td", { id: `${id}-name` }, lookup(FUND_NAMES, sym) || FUND_NAME_UNKNOWN),
+      h("td", { class: "num" }, input, h("span", { class: "pct-sign", "aria-hidden": "true" }, "%")));
+  });
+  const button = h("button", { type: "button", class: "btn" }, "Check targets");
+  button.addEventListener("click", async () => {
+    if (t.busy) return;
+    const parsed = draftWeights(t.draft, rules.allowed);
+    if (parsed.error) { t.result = { local: parsed.error }; showResult(); return; }
+    t.busy = true;
+    button.setAttribute("aria-disabled", "true");
+    button.textContent = TARGETS_CHECKING;
+    const key = weightsKey(parsed.weights);
+    let reply;
+    try { reply = await t.check(parsed.weights); } catch { reply = null; }
+    t.busy = false;
+    button.removeAttribute("aria-disabled");
+    button.textContent = "Check targets";
+    const current = draftWeights(t.draft, rules.allowed);
+    if (current.error || weightsKey(current.weights) !== key) return; // edited while checking: the answer is for old numbers
+    const answer = reply && reply.answer && typeof reply.answer === "object" ? reply.answer : null;
+    const error = reply && reply.error && typeof reply.error.message === "string" ? reply.error.message : null;
+    t.result = { key, rulesKey: rulesKey(rules), weights: parsed.weights, answer, error: answer ? null : (error || TARGETS_UNREACHABLE) };
+    showResult();
+  });
+  showResult();
+  return sheet("Choose starting targets",
+    h("p", null, TARGETS_INTRO.replace("{min}", String(rules.min)).replace("{cap}", String(rules.capPct))),
+    h("p", { class: "muted" }, TARGETS_NOT_ADVICE),
+    h("table", { class: "data targets-form" },
+      h("caption", { class: "sr-only" }, "Percent for each allowed fund"),
+      h("thead", null, h("tr", null, h("th", { scope: "col" }, "Fund"), h("th", { scope: "col" }, "What it holds"),
+        h("th", { scope: "col", class: "num" }, "Percent"))),
+      h("tbody", null, ...rows),
+      h("tfoot", null, h("tr", null, h("th", { scope: "row", id: "targets-total-label" }, "Total"), h("td", null), total))),
+    h("div", { class: "check-row" }, button),
+    result);
+}
+
+function targetsSheet(snap, status, ctx) {
+  if (status === "none") {
+    const rules = targetRules(snap);
+    if (rules && ctx && ctx.targets && typeof ctx.targets.check === "function") return targetsForm(snap, rules, ctx.targets);
+    return sheet("Targets", emptyBlock("No targets yet", "Without targets nothing is bought and there is no target to compare with."),
+      rules ? null : h("p", { class: "muted" }, TARGETS_NO_RULES));
+  }
+  if (status === "invalid") {
+    return sheet("Targets", emptyBlock("Targets are invalid", "Fix targets in your spare-change state. Target columns show No target until they are valid."));
+  }
+  if (status === "valid") return h("p", { class: "muted" }, TARGETS_LOCKED);
+  return null;
+}
+
+export function renderHoldings(snap, ctx = {}) {
   const rows = (Array.isArray(snap.holdings) ? snap.holdings : []).map((r) => (r && typeof r === "object" ? r : {}));
   const status = snap.targets ? snap.targets.status : null;
   const showMarket = !!(snap.valuation && snap.valuation.populations_match === true);
   const parts = [];
-  if (status === "none") parts.push(sheet("Targets", emptyBlock("No targets yet", "Without targets nothing is bought and there is no target to compare with.")));
-  else if (status === "invalid") parts.push(sheet("Targets", emptyBlock("Targets are invalid", "Fix targets in your spare-change state. Target columns show No target until they are valid.")));
+  const targetsPart = targetsSheet(snap, status, ctx);
+  if (status === "none" || status === "invalid") parts.push(targetsPart);
   if (rows.length === 0) {
     parts.push(sheet("Placed in orders", emptyBlock("No holdings yet", "Nothing has been bought through Spare Change yet.")));
   } else {
@@ -544,6 +701,7 @@ export function renderHoldings(snap) {
         ...pairNum("Same amounts, placed in VTI", value(formatCents(shadow.invested_cents))),
         ...pairNum("Value", value(formatCents(shadow.value_cents))))));
   }
+  if (status === "valid") parts.push(targetsPart);
   return page("Holdings", ...parts);
 }
 
@@ -929,7 +1087,7 @@ export function renderSetupPage(snap, env, nowMs = Date.now()) {
 
 export const SCREENS = {
   "/": { title: "Overview", render: (snap, env, nowMs) => renderOverview(snap, env, nowMs) },
-  "/holdings": { title: "Holdings", render: (snap) => renderHoldings(snap) },
+  "/holdings": { title: "Holdings", render: (snap, env, nowMs, ctx) => renderHoldings(snap, ctx) },
   "/ledger": { title: "Ledger", render: (snap, env, nowMs) => renderLedger(snap, env, nowMs) },
   "/setup": { title: "Setup and health", render: (snap, env, nowMs) => renderSetupPage(snap, env, nowMs) },
 };
@@ -940,6 +1098,7 @@ export const ROUTE_ALIASES = {
   "/transactions": "/ledger",
   "/connect": "/setup",
   "/health": "/setup",
+  "/targets": "/holdings",
 };
 
 export function routeFromHash(hash) {

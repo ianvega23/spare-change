@@ -65,6 +65,23 @@ deferred. `guard.classify` treats a first allocation as "big", so it would norma
 - Shape rules (pattern, at most 50 entries, integer 0..10000) are `bad_input`. Value rules (positive,
   multiple of 100, sum exactly 10000) are answered as error codes, so the page can say which row is wrong.
 
+## Built (phase 2, the check route and the form)
+
+- `POST /api/targets/check` in `dashboard/spare_site/server.py`: the same Host and Origin checks as Refresh,
+  `X-Spare-Site: targets-check` (exactly one marker header; the Refresh route now also requires exactly one),
+  JSON content type, a body of at most 2 KB, no chunked bodies, no CORS headers.
+- `bridge.TargetsChecker`: the body is re-checked and re-encoded canonically before it reaches stdin; argv is
+  `targets check --repo=<copy> --state-ref <ref> [--expected-remote=<owner/repo>]`, never `--fetch`; the
+  scrubbed environment, a 10 s timeout and a 4 KB stdout cap. A second caller is told `busy`, never queued;
+  starts are at least 0.5 s apart. The answer must be exactly `{ok, errors}` with known codes and symbols
+  from the request, or it is refused as `bad_answer`.
+- The form lives on Holdings (`#/targets` opens it) and appears only when `targets.status` is `none` and the
+  snapshot has `target_rules`. It sums the typed percents for display only. The save command appears only
+  when the check said yes for exactly the numbers on screen; any edit clears it.
+- The form is the one exception to the site's no-form-controls test: number inputs in `render.js` only.
+  `fetch` is allowed for exactly three routes.
+- Sample-data mode (`--fixture`) answers with the real `spare targets check` against a fixture state folder.
+
 ## Rejected
 
 A JavaScript copy of guard (it would drift); reimplementing guard in `spare_site` (money maths in the

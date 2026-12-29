@@ -257,6 +257,39 @@ export const BANK_STATUS = {
   unknown: "Unknown",
 };
 export const TARGETS_STATUS = { valid: "Targets are set", none: "No targets yet", invalid: "Targets are invalid" };
+
+// Targets (ADR 0008). Fund names are static text, copied from allowlist/etfs.toml. Not advice.
+export const FUND_NAMES = {
+  VTI: "US total stock market", VOO: "S&P 500", VUG: "US large-cap growth", VTV: "US large-cap value",
+  VB: "US small-cap", SCHD: "US dividend stocks", VEA: "International developed markets",
+  VXUS: "Total international stock market", VWO: "Emerging markets", VNQ: "US real estate investment trusts",
+  BND: "US total bond market", BNDX: "International bonds, dollar-hedged",
+  VTIP: "Short-term inflation-protected Treasuries (TIPS)", SGOV: "0-3 month US Treasury bills", GLDM: "Physical gold",
+};
+export const FUND_NAME_UNKNOWN = "Allowed fund";
+// {sym}, {cap} and {min} are filled in by render.js with symbols and numbers from the snapshot.
+export const TARGET_CHECK_ERRORS = {
+  over_etf_cap: "{sym} is over the {cap}% limit for one fund.",
+  too_few_holdings: "Choose at least {min} funds.",
+  not_allowed: "{sym} is not on the allowed list.",
+  not_whole_percent: "{sym} must be a whole percent.",
+  sum_not_100: "The percentages must add up to exactly 100.",
+  stocks_disabled: "{sym} is an individual stock, and stocks are turned off.",
+  over_stock_cap: "{sym} is over the limit for one stock.",
+  stocks_total_over_cap: "Stocks together are over their limit.",
+  weight_not_positive: "{sym} must be above 0.",
+  other: "A guardrail refused these targets. Run spare targets check in a terminal to see which.",
+};
+export const TARGETS_INTRO = "Choose at least {min} funds, none above {cap}%. Use whole percents that add up to 100. This page only checks them against the guardrails. Saving happens in your terminal.";
+export const TARGETS_NOT_ADVICE = "The fund list is the project's example allowlist. It is not advice.";
+export const TARGETS_LOCKED = "Changes go through proposals and Approve. This page cannot change targets.";
+export const TARGETS_NO_RULES = "This spare-change copy does not report its target rules. Update it to choose targets here.";
+export const TARGETS_PASS = "These targets pass the guardrails. Nothing is saved yet.";
+export const TARGETS_SAVE_HOW = "To save them, run this in a terminal in your spare-change copy. It checks everything again and asks you to type SAVE.";
+export const TARGETS_BAD_NUMBER = "Enter whole numbers from 0 to 100.";
+export const TARGETS_EMPTY = "Enter a percentage for at least one fund.";
+export const TARGETS_CHECKING = "Checking";
+export const TARGETS_UNREACHABLE = "The check could not reach this site's server. Try again.";
 export const BROKER_NAMES = { alpaca: "Alpaca" };
 export const ALPACA_ENVS = { paper: "Paper account", live: "Live account" };
 
