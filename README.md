@@ -148,6 +148,21 @@ python -m spare paper-order --dollars 5   # one $5 paper buy of VTI, then finds 
 
 Test orders are tagged `spare-test-`, so the weekly job neither counts them nor flags them as unknown.
 
+## Choose your starting targets
+
+Nothing is bought until targets exist. The dashboard's Holdings page has a form for the first set: one
+percent per allowed fund, checked against the guardrails by `spare targets check` (read-only). When the
+check passes it shows a command like this, which you run yourself in a terminal in your copy:
+
+```bash
+python -m spare targets set BND=2000 SGOV=1500 VNQ=1000 VTI=3500 VXUS=2000 --expected-remote you/your-copy
+```
+
+Weights are basis points (3500 = 35%). The command clones your `state` branch fresh, refuses if targets
+already exist or a proposal is waiting, checks everything again, shows the table and saves only after you
+type `SAVE`, as one ordinary commit with your own git login. After that, changes go through proposals and
+Approve (ADR 0008).
+
 ## Set up the Telegram bot
 
 1. Make a bot with **@BotFather** and copy its token. Send your new bot any message.
