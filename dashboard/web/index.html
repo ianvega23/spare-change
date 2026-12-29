@@ -5,27 +5,29 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Spare Change</title>
+  <link rel="icon" href="/icons/logo.svg" type="image/svg+xml">
+  <link rel="preload" href="/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/tokens.css">
   <link rel="stylesheet" href="/styles.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
-  <header id="chrome" class="top">
-    <div class="top-inner">
-      <div class="top-row">
-        <p class="brand">Spare Change</p>
-        <div id="mode" class="top-mode"></div>
-        <div id="asof" class="top-asof"></div>
-        <button id="refresh" type="button" class="btn top-refresh">Refresh</button>
-      </div>
+  <header id="chrome" class="side">
+    <div class="side-head">
+      <p class="brand"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">Spare Change</span></p>
+      <button id="refresh" type="button" class="btn btn-refresh">Refresh</button>
+    </div>
+    <nav aria-label="Screens">
+      <a href="#/" data-route="/">Overview</a>
+      <a href="#/holdings" data-route="/holdings">Holdings</a>
+      <a href="#/ledger" data-route="/ledger">Ledger</a>
+      <a href="#/setup" data-route="/setup">Setup</a>
+    </nav>
+    <div class="side-foot">
+      <div id="mode" class="side-mode"></div>
+      <div id="asof" class="side-asof"></div>
       <p id="status" class="status" role="status" tabindex="-1"></p>
-      <nav aria-label="Screens">
-        <a href="#/" data-route="/">Overview</a>
-        <a href="#/holdings" data-route="/holdings">Holdings</a>
-        <a href="#/ledger" data-route="/ledger">Ledger</a>
-        <a href="#/setup" data-route="/setup">Setup</a>
-      </nav>
     </div>
   </header>
   <div id="notices" class="notices"></div>
@@ -34,6 +36,9 @@
   <noscript><p class="noscript">This page needs JavaScript to show your snapshot.</p></noscript>
   <template id="tpl-bar">
     <svg class="bar" viewBox="0 0 10000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="bar-track" x="0" y="25" width="10000" height="50"/><rect class="bar-fill" x="0" y="25" width="0" height="50"/><rect class="bar-tick" x="0" y="0" width="1" height="100"/></svg>
+  </template>
+  <template id="tpl-chart">
+    <svg class="chart" viewBox="0 0 1000 400" preserveAspectRatio="none" aria-hidden="true" focusable="false"><line class="chart-grid" x1="0" y1="399" x2="1000" y2="399"/><line class="chart-grid" x1="0" y1="200" x2="1000" y2="200"/><line class="chart-grid" x1="0" y1="1" x2="1000" y2="1"/><rect class="chart-bar" x="0" y="400" width="0" height="0"/></svg>
   </template>
 </body>
 </html>

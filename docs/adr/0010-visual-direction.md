@@ -1,6 +1,6 @@
 # ADR 0010: Visual direction for the dashboard (private-bank ledger)
 
-**Status:** accepted (owner decisions, 2026-12-28). Amends where ADR 0009's Connect content is placed, not its
+**Status:** look superseded by ADR 0011 (2026-12-29); its wording and data rules still apply. Originally accepted (owner decisions, 2026-12-28). Amends where ADR 0009's Connect content is placed, not its
 rules.
 
 ## Context

@@ -1,45 +1,62 @@
-/* Design tokens for the Spare Change dashboard. Source of truth: dashboard/DESIGN.md (direction: ADR 0010,
-   private-bank ledger). design/MASTER.md is kept only as a provenance record.
-   Every other stylesheet uses only these custom properties (no raw colours, sizes or timings).
-   System fonts only: the CSP is default-src 'self' and no font files ship. Contrast ratios are WCAG 2,
-   computed by script against bg / surface / surface-sunk. */
+/* Design tokens for the Spare Change dashboard. Source of truth: dashboard/DESIGN.md (direction: ADR 0011,
+   modern fintech app). Every other stylesheet uses only these custom properties (no raw colours, sizes or
+   timings). The one font file ships in web/fonts and is served by this site (font-src 'self'); nothing loads
+   from anywhere else. Contrast ratios are WCAG 2, computed by script against bg / surface. */
+
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/InterVariable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
 
 :root {
   color-scheme: light dark;
 
-  /* Colour: light. Warm paper, ruled sheets, deep green ink. Blue is retired. */
-  --color-bg: #f6f4ef;
-  --color-surface: #fcfbf8;
-  --color-surface-sunk: #efece4;
-  --color-text: #1c2420;          /* 14.45 / 15.34 / 13.45 */
-  --color-text-muted: #575e58;    /* 6.07 / 6.45 / 5.65 */
-  --color-rule: #a8a397;          /* hairline: 2.43 on surface */
-  --color-rule-soft: #c9c4b8;     /* between rows only */
-  --color-accent: #1d5a45;        /* 7.35 / 7.80 / 6.84 */
-  --color-on-accent: #fcfbf8;     /* 7.80 on accent */
-  --color-warn-text: #7a4a00;     /* 6.81 / 7.23; 6.26 on warn-bg */
-  --color-warn-bg: #f5ead2;
-  --color-danger-text: #9a2a24;   /* 7.00 / 7.43; 6.27 on danger-bg */
-  --color-danger-bg: #f7e4df;
+  /* Colour: light. Cool neutral canvas, white cards, one emerald accent. */
+  --color-bg: #f4f6f5;
+  --color-surface: #ffffff;
+  --color-surface-sunk: #eef2f0;
+  --color-surface-hover: #f1f5f3;
+  --color-text: #0e1a14;          /* 16.4 / 17.9 */
+  --color-text-muted: #56635c;    /* 5.80 / 6.30 */
+  --color-rule: #dde4e0;          /* card edges */
+  --color-rule-soft: #ebf0ed;     /* between rows */
+  --color-accent: #0b7350;        /* 5.40 / 5.86; lowest pair 5.19 on sunk */
+  --color-accent-strong: #095c40;
+  --color-accent-wash: #e3f3ec;   /* selected nav, chart track */
+  --color-on-accent: #ffffff;     /* 5.86 on accent */
+  --color-chart: #19a974;         /* bars: graphic, not text */
+  --color-chart-soft: #b9e6d4;
+  --color-warn-text: #8a4b00;     /* 6.21 on surface; 5.6 on warn-bg */
+  --color-warn-bg: #fdf1dc;
+  --color-danger-text: #a8261b;   /* 6.27 on surface; 5.5 on danger-bg */
+  --color-danger-bg: #fde9e6;
+  --shadow-card: 0 1px 2px rgba(14, 26, 20, 0.05), 0 4px 16px rgba(14, 26, 20, 0.04);
+  --shadow-raised: 0 8px 28px rgba(14, 26, 20, 0.08);
 
-  /* Type. Serif for the headline figure and page titles only; system sans for all UI text. */
-  --font-serif: "Iowan Old Style", "Sitka Text", Charter, Georgia, serif;
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  /* Type: Inter for everything, tabular figures for every number. */
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   --numeric: lining-nums tabular-nums;
   --text-label: 0.8125rem;        /* 13px: labels, captions, column heads */
-  --text-sm: 0.875rem;            /* 14px: sub-heads, status marks */
-  --text-base: 1rem;              /* 16px: body, values, sheet titles */
-  --text-lg: 1.25rem;             /* 20px: secondary values */
-  --text-title: 1.5rem;           /* 24px: page title, serif */
-  --text-figure: clamp(2.25rem, 1.75rem + 2.5vw, 3rem); /* 36-48px: headline figure, serif */
+  --text-sm: 0.875rem;            /* 14px: secondary text */
+  --text-base: 0.9375rem;         /* 15px: body */
+  --text-lg: 1.125rem;            /* 18px: card titles */
+  --text-stat: 1.625rem;          /* 26px: stat values */
+  --text-title: 1.75rem;          /* 28px: page title */
+  --text-figure: clamp(2.25rem, 1.6rem + 2.6vw, 3.25rem); /* 36-52px: the balance */
   --leading-tight: 1.15;
-  --leading-base: 1.5;
+  --leading-base: 1.55;
+  --tracking-tight: -0.02em;
+  --tracking-figure: -0.035em;
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-bold: 600;
+  --weight-heavy: 650;
 
-  /* Space: 2-48px scale on a 4px base. */
+  /* Space: 4px base. */
   --space-1: 0.125rem;
   --space-2: 0.25rem;
   --space-3: 0.5rem;
@@ -50,40 +67,55 @@
   --space-8: 3rem;
   --tap-min: 2.75rem;             /* 44px touch target */
   --measure-prose: 60ch;
-  --content-max: 68rem;
-  --mark-size: 0.625rem;          /* status mark shape */
-  --bar-height: 0.875rem;         /* holdings bar box; the track is the middle half, the tick the full box */
+  --content-max: 80rem;
+  --side-width: 15.5rem;
+  --tabbar-height: 4rem;
+  --icon-size: 1.125rem;
+  --logo-size: 2rem;
+  --mark-size: 0.5rem;
+  --bar-height: 0.5rem;
   --bar-min: 6rem;
+  --chart-height: 11rem;
 
-  /* Shape: ruled, not boxed. No shadows. */
-  --radius-sm: 0.125rem;          /* 2px */
-  --radius-md: 0.25rem;           /* 4px */
+  /* Shape. */
+  --radius-sm: 0.375rem;          /* 6px: small controls, bars */
+  --radius-md: 0.625rem;          /* 10px: buttons, inputs, nav items */
+  --radius-card: 1rem;            /* 16px: cards */
+  --radius-round: 999rem;         /* pills */
   --border-width: 1px;
-  --rule-double: 3px;             /* accountant's double rule */
+  --rule-double: 3px;
   --focus-width: 3px;
   --z-header: 10;
 
-  /* Motion: opacity and colour only. Collapsed to 0 under prefers-reduced-motion below. */
+  /* Motion: opacity, colour and transform only. Collapsed to 0 under prefers-reduced-motion below. */
   --duration-fast: 120ms;
   --duration-base: 200ms;
+  --duration-slow: 420ms;
   --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --color-bg: #121613;
-    --color-surface: #191e1a;
-    --color-surface-sunk: #0e110f;
-    --color-text: #e9e6dd;         /* 14.63 / 13.55 / 15.22 */
-    --color-text-muted: #a6aaa2;   /* 7.73 / 7.16 / 8.04 */
-    --color-rule: #4a524c;         /* hairline: 2.10 on surface */
-    --color-rule-soft: #343b36;
-    --color-accent: #86c4a5;       /* 9.09 / 8.42 / 9.45 */
-    --color-on-accent: #121613;    /* 9.09 on accent */
-    --color-warn-text: #e3b867;    /* 9.84 / 9.11; 7.68 on warn-bg */
-    --color-warn-bg: #33291a;
-    --color-danger-text: #ee9c92;  /* 8.53 / 7.90; 6.98 on danger-bg */
-    --color-danger-bg: #3a201d;
+    --color-bg: #0a0f0c;
+    --color-surface: #121915;
+    --color-surface-sunk: #0d1310;
+    --color-surface-hover: #17201b;
+    --color-text: #e9efeb;         /* 16.4 / 15.2 */
+    --color-text-muted: #98a59e;   /* 7.40 / 6.86 */
+    --color-rule: #222b26;
+    --color-rule-soft: #1a221e;
+    --color-accent: #3ccf8e;       /* 10.1 / 9.4 */
+    --color-accent-strong: #63dca5;
+    --color-accent-wash: #12301f;
+    --color-on-accent: #04130b;
+    --color-chart: #2fbf80;
+    --color-chart-soft: #1d4a35;
+    --color-warn-text: #f1c36a;    /* 10.9 on surface */
+    --color-warn-bg: #2a2113;
+    --color-danger-text: #f59a8f;  /* 8.1 on surface */
+    --color-danger-bg: #2e1613;
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-raised: 0 8px 28px rgba(0, 0, 0, 0.5);
   }
 }
 
@@ -91,5 +123,6 @@
   :root {
     --duration-fast: 0ms;
     --duration-base: 0ms;
+    --duration-slow: 0ms;
   }
 }

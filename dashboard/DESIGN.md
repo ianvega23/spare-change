@@ -1,93 +1,79 @@
 # Spare Change dashboard: visual design system
 
-Direction: **private-bank ledger**, calm and exact (`docs/adr/0010-visual-direction.md`). This is the source
-of truth for the look. Values live in `web/tokens.css`; `styles.css` uses only those custom properties (the
-lint test enforces it). No font files, no new requests, no inline styles.
+Direction: **modern fintech app** (`docs/adr/0011-fintech-app-direction.md`, which replaces the look in
+ADR 0010). This is the source of truth for the look. Values live in `web/tokens.css`; `styles.css` uses only
+those custom properties (the lint test enforces it). One self-hosted font, local icons, no inline styles, no
+request to anywhere but this site.
 
 ## Principles
 
-1. **One figure leads.** At most one serif headline figure per page.
-2. **Ruled, not boxed.** Sheets separated by hairlines on warm paper. No shadows, pills or glow.
-3. **Colour means something.** Green ink: recorded or positive, links, focus, current tab. Ink: information.
-   Amber and red: action needed. No blue.
-4. **Never colour alone.** Every status is a word plus a shape mark.
-5. **Accounting notation is real.** Single rule above a sum line; double rule below a grand total or closing
-   balance; only where the rows really add up.
-6. **Honest numbers.** Unknown is "Unknown", never $0. "Placed", never "invested" or "filled". The caveat sits
-   in the labels and once in the footer.
-7. **One clock per screen.** The header carries "As of"; pages do not repeat ages.
+1. **An app, not a document.** A sidebar with the logo and icon navigation on wide screens; a top bar and a
+   bottom tab bar on phones. White cards on a cool neutral canvas.
+2. **The balance leads.** Overview opens with "Placed in orders, all time" as the one large figure, this
+   month's change beside it, and round-ups by week beneath it as a bar chart.
+3. **Numbers before words.** Key figures are stat cards (label, value, one short note). Explanations are one
+   muted line, not paragraphs.
+4. **One accent.** Emerald for the primary action, the current page, positive status and charts. Amber and
+   red only when something needs action.
+5. **Never colour alone.** Every status is a word plus a shape mark; the chart has a hidden table.
+6. **Honest numbers.** Unknown is "Unknown", never $0. "Placed", never "invested" or "filled". Sample data
+   is labelled "Sample data". The caveat sits in the footer.
+
+## Layout
+
+| Area | Wide (from 110ch) | Phone |
+|---|---|---|
+| Brand, Refresh | top of the sidebar | top bar |
+| Navigation | sidebar list with icons | fixed bottom tab bar, icon above label |
+| Mode, as-of, status | foot of the sidebar | under the top bar |
+| Content | up to `--content-max`, 12-column card grid from 150ch | one column; stats in two columns |
+
+Overview grid: balance and chart (8) with Next buy (4); four stat cards; Allocation (7) with Recent buys (5);
+Checks (6) with Alerts (6). Holdings starts with four stat cards above the table.
 
 ## Tokens
 
-Colour (light / dark): see ADR 0010 for values and contrast.
-
 | Token | Use |
 |---|---|
-| `--color-bg` | page paper, sticky header |
-| `--color-surface` | sheets |
-| `--color-surface-sunk` | code, bar track, skeleton |
-| `--color-text` | ink, total rules, target tick |
-| `--color-text-muted` | labels, captions |
-| `--color-rule` | sheet edges, header rule, column-head rule, button border |
-| `--color-rule-soft` | lines between rows |
-| `--color-accent` | positive, links, focus, current tab, bar fill |
-| `--color-on-accent` | skip link text |
-| `--color-warn-*`, `--color-danger-*` | action needed, failure, voided |
+| `--color-bg` | canvas |
+| `--color-surface` | cards, sidebar, tab bar |
+| `--color-surface-sunk` | code, bar tracks, pills, empty chart |
+| `--color-surface-hover` | hovered nav item and quiet buttons |
+| `--color-text` / `--color-text-muted` | ink / labels and notes |
+| `--color-rule` / `--color-rule-soft` | card edges / row dividers |
+| `--color-accent` / `--color-accent-strong` / `--color-accent-wash` | links, primary button / hover, current nav text / current nav background, positive pill |
+| `--color-chart` / `--color-chart-soft` | latest bar and fills / earlier bars |
+| `--color-warn-*`, `--color-danger-*` | notices and marks that need action |
+| `--shadow-card`, `--shadow-raised` | the only shadows |
 
-Type: `--font-serif` (`"Iowan Old Style", "Sitka Text", Charter, Georgia, serif`, figure and page title
-only), `--font-sans` (system, all UI), `--font-mono` (commands), `--numeric` (`lining-nums tabular-nums`).
-Weights 400, 500, 600. Leading 1.15 / 1.5.
+Every text pair is at least 5.19:1 in light and 6.98:1 in dark (WCAG AA needs 4.5:1).
 
-Space 2–48px scale, `--tap-min` 44px, `--measure-prose` 60ch. Shape: radius 2px / 4px, rule 1px, double rule
-3px, focus 3px. Motion: 120ms / 200ms, opacity and colour only, 0 under reduced motion. No depth tokens
-besides `--z-header`.
+Type: Inter (variable, `web/fonts/InterVariable.woff2`, SIL Open Font License) for everything. Tabular
+figures only on numbers: in Inter they also widen hyphens. Scale: label 13, small 14, body 15, card title 18,
+stat 26, page title 28, balance 36-52 px. Bold (600) for values and titles, tight tracking on large figures.
 
-## Type scale
-
-| Role | Font | Size | Weight |
-|---|---|---|---|
-| Headline figure | serif | 36–48px (clamp) | 400 |
-| Page title (h1) | serif | 24px | 400 |
-| Sheet title (h2) | sans | 16px | 600 |
-| Sub-head (h3) | sans | 14px | 600 |
-| Body | sans | 16px, `text-wrap: pretty`, max 60ch | 400 |
-| Secondary value | sans | 16–20px | 500 |
-| Label, caption, column head | sans | 13px muted | 400 (heads 500) |
-| Status mark | sans | 14px | 500 |
+Shape: cards 16 px radius with a 1 px edge and a soft shadow; buttons, inputs and nav items 10 px; pills fully
+round. Spacing on a 4 px base.
 
 ## Components
 
-- **Header (sticky):** brand, mode mark, "As of", quiet Refresh; nav below; status line collapses when empty.
-- **Nav:** Overview, Holdings, Ledger, Setup. One row, never wrapping. Muted text; current tab ink with a 3px
-  accent underline; links at least 44px tall.
-- **Sheet** (replaces panel and tile): surface, 1px rule border, 2px radius; under 60ch edge to edge with top
-  and bottom rules only.
-- **Figure:** muted label, serif figure, muted qualifier. The pot has a double rule beneath, `fit-content`.
-- **Facts rows:** label 13px muted, value 16px; numbers right-aligned; soft rule between rows; two columns
-  from 70ch.
-- **Tables:** caption 13px muted; heads 13/500 muted with a rule; soft row rules; numbers right-aligned.
-  Sum row: ink rule above. Grand total: double rule below too. Under 70ch: two-line rows.
-- **Holdings bar:** sunk track, accent fill, ink target tick taller than the track, `aria-hidden`.
-- **Status marks:** inline text with a shape, no background. Positive = accent circle; ink = ring, diamond,
-  square; muted = ring; warn = triangle; danger = square.
-- **Notices:** full 1px border, 2px radius, no side stripe. Warn and danger in their tones; ink notice with a
-  rule border.
-- **Buttons:** one quiet style: transparent, 1px rule border, accent text, 500, at least 44px. No filled
-  buttons except the skip link.
-- **Command row:** `code`, quiet Copy button, polite status that clears after 2s.
-- **Footer:** the caveat once, 13px muted, soft rule above.
-- **Empty / loading:** one title and one sentence with the next step; static sunk blocks, no shimmer.
+- **Card** (`.sheet`): title row (`.card-head`, optional link on the right), then content.
+- **Stat card** (`.stat`): label, value, one note; the month card adds a progress bar.
+- **Chart** (`#tpl-chart`): bars are integer-height SVG rects cloned from the template (the CSP forbids
+  inline styles); the latest week is solid emerald, earlier weeks soft; labels are HTML below; a visually
+  hidden table carries the numbers for screen readers.
+- **Allocation row**: symbol, share bar with a target tick, percent.
+- **Activity row**: date and order count, amount on the right.
+- **Status pill** (`.status-line .mark`): word plus shape on a tinted pill.
+- **Notice**: tinted rounded banner, title and one line, optional action.
 
-## Do
+## Icons
 
-- Answer first: on Overview the pot, then the last buy, then this week's status, then the next buy.
-- Name symbols and amounts in alerts. Mark lists that may be incomplete.
-- Keep focus where the owner left it. Announce results once.
+`web/icons/*.svg`: simple stroke shapes drawn for this project, applied as CSS masks so they take the text
+colour. A test checks they are plain shapes with no script, link or style.
 
-## Don't
+## Accessibility
 
-- Rounded cards, pills, shadows, gradients, blue, more than one accent.
-- Serif for UI text, labels or table cells. Uppercase or mono labels, eyebrows, decorative rules, emoji.
-- Raw hex or px in `styles.css`. New fonts, scripts, requests or `style=` attributes.
-- "Invested" or "filled". Null shown as $0 or idle. Claims the snapshot does not show.
-- `#` links for in-page jumps (they hit the router); use buttons that move focus.
+Focus moves to the page heading on route change; visible focus rings in the accent; the skip link; the
+status line is a live region and is never hidden; 44 px touch targets; the reduced-motion setting turns
+transitions off.

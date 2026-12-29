@@ -44,6 +44,7 @@ MIME = {
     ".json": "application/json; charset=utf-8",
     ".txt": "text/plain; charset=utf-8",
     ".ico": "image/x-icon",
+    ".woff2": "font/woff2",
     ".png": "image/png",
 }
 NAME_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
