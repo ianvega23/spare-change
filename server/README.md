@@ -33,6 +33,9 @@ without them.
 
 ## Alpaca Connect (phase 3)
 
+Paper account only: with `SPARE_ALPACA_ENV=paper`, `/account/` also takes the paper account's own API keys, so you can
+practise before Alpaca turns on your Connect app (`docs/adr/0014-paper-api-keys.md`).
+
 Register one OAuth app in the Alpaca dashboard (Connect / OAuth Apps) with the return address
 `https://<your-domain>/connect/alpaca/callback`. Then set `SPARE_ALPACA_CLIENT_ID`, `SPARE_ALPACA_CLIENT_SECRET`,
 `SPARE_ALPACA_REDIRECT_URI` (that same address) and `SPARE_ALPACA_ENV` (on the server it defaults to `live`, your real account, unlike the rest of the repo
