@@ -24,7 +24,7 @@
     <section class="sheet">
       <h2>Connect your Alpaca account</h2>
       {% if info.refused %}<p class="mark mark-warn"><span class="shape shape-triangle" aria-hidden="true"></span>Alpaca no longer accepts the old connection. Connect again.</p>{% endif %}
-      <p>You sign in on Alpaca's own page and allow trading for your {% if env == "live" %}live{% else %}paper{% endif %} account. Spare Change never sees your Alpaca password.</p>
+      <p>You sign in on Alpaca's own page and allow trading for your {% if env == "live" %}live{% else %}paper{% endif %} account. Pocketful never sees your Alpaca password.</p>
       {% if configured %}
         <form method="post" action="/connect/alpaca/">{% csrf_token %}<button class="btn" type="submit">Connect Alpaca</button></form>
       {% else %}

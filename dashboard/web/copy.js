@@ -73,7 +73,7 @@ export const STALE_NEXT_HOSTED = {
 export const HOSTED_SETUP = [
   { href: "/account/", title: "Alpaca", text: "Connect your brokerage account and see its cash and positions." },
   { href: "/bank/", title: "Bank", text: "Link your bank with Plaid and sync your purchases." },
-  { href: "/targets/", title: "Targets", text: "Choose how each buy is split. Saving needs your authenticator code." },
+  { href: "/targets/", title: "Targets", text: "Choose how each buy is split. Saving checks the guardrails first." },
   { href: "/buy/", title: "Weekly buy", text: "Dry run or real orders, Run now, and Pause." },
   { href: "/activity/", title: "Activity", text: "Every sign-in, connection, sync, buy and switch." },
 ];

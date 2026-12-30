@@ -6,14 +6,14 @@ decides whether orders may be real:
 
 - Dry run unless the owner's live switch is on AND the Alpaca connection is a live account. In a dry run the broker
   handed to the engine cannot place an order at all (NoOrders), whatever the config says.
-- The switch turns on only with a fresh authenticator code, after MIN_DRY_RUNS_BEFORE_LIVE dry runs that produced a
-  plan, with a live Alpaca connection and valid targets. Turning it off needs no code.
+- The switch turns on only when the owner types the confirmation phrase (ADR 0013), after MIN_DRY_RUNS_BEFORE_LIVE dry runs that produced a
+  plan, with a live Alpaca connection and valid targets. Turning it off needs nothing.
 - Pause (flags.json) stops everything. One writer at a time on the state folder (locks.state_lock).
 """
 from __future__ import annotations
 
 import dataclasses
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 from django.conf import settings
 from django.db import transaction
@@ -28,9 +28,9 @@ from spare.core.invest import run as invest_run
 from spare.core.state import State, StateError
 from spare.jobs import load_config
 
-from . import alpaca, crypto, notify, plaid, tokens, totp
+from . import alpaca, notify, plaid, tokens
 from .locks import Busy, state_lock
-from .models import AuditEvent, OwnerSecurity, SigninGuard, TradingSwitch
+from .models import AuditEvent, TradingSwitch
 
 
 class NoOrders:
@@ -119,41 +119,19 @@ def live_blockers() -> list[str]:
     return out
 
 
-def check_code(user, code: str, *, refused_kind: str) -> str | None:
-    """A fresh authenticator code for a money-affecting action. Shares sign-in's lockout and replay guard.
-    Call inside transaction.atomic(). Returns None when the code is good, else a sentence."""
-    guard_row, _ = SigninGuard.objects.select_for_update().get_or_create(pk=1)
-    now = djtz.now()
-    if guard_row.locked_until and guard_row.locked_until > now:
-        return "Too many wrong codes. Wait 15 minutes, then try again."
-    sec = OwnerSecurity.objects.select_for_update().filter(user=user).first()
-    if sec is None:
-        return "No authenticator is set up for this account."
-    step = totp.verify(crypto.decrypt("totp", sec.totp_secret), code, last_step=sec.last_totp_step)
-    if step is None:
-        guard_row.failures += 1
-        if guard_row.failures >= settings.SIGNIN_MAX_FAILURES:
-            guard_row.locked_until = now + timedelta(seconds=settings.SIGNIN_LOCKOUT_SECONDS)
-            guard_row.failures = 0
-        guard_row.save()
-        AuditEvent.objects.create(kind=refused_kind)
-        return "That code did not work."
-    guard_row.failures, guard_row.locked_until = 0, None
-    guard_row.save()
-    sec.last_totp_step = step
-    sec.save(update_fields=["last_totp_step"])
-    return None
+CONFIRM_LIVE = "turn on real orders"
 
 
-def set_live(user, code: str) -> str | None:
-    """Turn on real orders. Returns None on success, or a sentence saying why not."""
+def set_live(confirm: str) -> str | None:
+    """Turn on real orders. Returns None on success, or a sentence saying why not.
+    ADR 0013: no authenticator code; the owner types the phrase so a stray click cannot do it."""
     blockers = live_blockers()
     if blockers:
         return " ".join(blockers)
+    if " ".join(confirm.lower().split()) != CONFIRM_LIVE:
+        AuditEvent.objects.create(kind="live_switch_refused")
+        return f'Type "{CONFIRM_LIVE}" to confirm.'
     with transaction.atomic():
-        problem = check_code(user, code, refused_kind="live_switch_refused")
-        if problem:
-            return problem
         row = switch()
         row.live, row.changed_at = True, djtz.now()
         row.save()

@@ -793,8 +793,8 @@ function targetsForm(snap, rules, t) {
 }
 
 function targetsSheet(snap, status, ctx) {
-  if (ctx && ctx.hosted) {  // the hosted app saves targets on its own page, with an authenticator code
-    if (status === "valid") return h("p", { class: "muted" }, h("a", { href: "/targets/" }, "Change targets"), " (needs your authenticator code)");
+  if (ctx && ctx.hosted) {  // the hosted app saves targets on its own page (ADR 0013: no code)
+    if (status === "valid") return h("p", { class: "muted" }, h("a", { href: "/targets/" }, "Change targets"));
     return sheet("Targets", emptyBlock(status === "invalid" ? "Targets are invalid" : "No targets yet",
       "Without valid targets nothing is bought."), h("p", null, h("a", { href: "/targets/" }, "Set targets")));
   }

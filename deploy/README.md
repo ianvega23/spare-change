@@ -65,20 +65,18 @@ sudo bash /srv/spare/app/deploy/install.sh        # second run installs, migrate
 
 ## 7. Your owner account
 
-```bash
-sudo bash /srv/spare/app/deploy/manage.sh create_owner <your-username>
-```
-
-It asks for a password (14+ characters) and shows a key for your authenticator app, then asks for a code.
+Nothing to do (ADR 0013). The first time you open the site through Cloudflare Access, the app makes your account
+from your verified email. There is no app password or authenticator code. Keep 2-step verification on for the
+Google (or other) account you sign in to Cloudflare with.
 
 ## 8. First use, in this order
 
-1. Sign in at `https://spare.example.com` (Cloudflare email code, then your password and authenticator code).
+1. Open `https://spare.example.com` and sign in through Cloudflare (for example with Google). That is the only sign-in.
 2. Setup > Alpaca > Connect Alpaca (live).
 3. Setup > Bank > Link bank, then Sync now.
-4. Setup > Targets: choose your split and save with a code.
+4. Setup > Targets: choose your split and save.
 5. Setup > Weekly buy: it runs every weekday at 15:30 UTC in **dry run**. After dry runs on two different days
-   have shown a plan you agree with, turn on real orders there with a code. Keep only what you mean to invest in
+   have shown a plan you agree with, turn on real orders there by typing "turn on real orders". Keep only what you mean to invest in
    Alpaca.
 
 ## Day to day

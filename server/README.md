@@ -11,7 +11,7 @@ python -m venv .venv
 .venv/Scripts/python -m pip install --require-hashes --only-binary :all: -r requirements.txt   # Linux: .venv/bin/python
 export SPARE_DEV=1                                           # PowerShell: $env:SPARE_DEV="1"
 .venv/Scripts/python manage.py migrate
-.venv/Scripts/python manage.py create_owner <your-username>  # password + authenticator app code
+.venv/Scripts/python manage.py create_owner <your-username>  # dev only: password + authenticator code (hosted uses Google via Cloudflare, ADR 0013)
 .venv/Scripts/python manage.py runserver 127.0.0.1:8000
 ```
 
@@ -53,7 +53,7 @@ new posted purchases as round-ups in `SPARE_STATE_DIR`. Unlink revokes the token
 `python manage.py run_buy` (the weekday timer) collects round-ups and, on your buy day, splits the pot by your
 targets with `spare.core.invest.run`: the monthly cap, every guardrail, deterministic order ids, no retried orders.
 It is a dry run (nothing placed) until you turn on real orders, which needs a live Alpaca connection, a linked
-bank, valid targets, at least two dry runs that showed a plan, and a code from your authenticator app.
+bank, valid targets, at least two dry runs that showed a plan, and typing "turn on real orders" (ADR 0013).
 Optional email: `SPARE_SMTP_HOST`, `SPARE_SMTP_PORT`, `SPARE_SMTP_USER`, `SPARE_SMTP_PASSWORD`, `SPARE_SMTP_FROM`,
 `SPARE_SMTP_TO`.
 
@@ -62,5 +62,5 @@ Optional email: `SPARE_SMTP_HOST`, `SPARE_SMTP_PORT`, `SPARE_SMTP_USER`, `SPARE_
 After sign-in, `/` is the dashboard from `dashboard/web` in hosted mode. Its numbers come from `/api/snapshot`, built
 from `SPARE_STATE_DIR` by the same snapshot builder as the local dashboard; the mode shown follows the app's
 real-orders switch. Setup links to the app's pages: Alpaca, Bank, Targets, Weekly buy and Activity. Targets are
-saved on `/targets/`, checked by the guardrails and only with a code from your authenticator app.
+saved on `/targets/` and checked by the guardrails before they are written.
 
