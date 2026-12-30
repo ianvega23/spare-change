@@ -87,9 +87,34 @@ class Split(unittest.TestCase):
             self.assertTrue(all(c >= 100 for c in plan.values()), plan)
             self.assertEqual(sum(plan.values()), amount)
 
-    def test_small_slices_go_to_most_underweight(self):
-        plan = split(300, TARGETS)
-        self.assertEqual(plan, {"VTI": 300})
+    def test_small_slices_are_shared_among_the_rest(self):
+        self.assertEqual(split(300, TARGETS), {"VTI": 191, "VXUS": 109})  # 35:20 of $3.00
+        self.assertEqual(split(150, TARGETS), {"VTI": 150})
+
+    def test_equal_targets_get_equal_orders_when_some_are_too_small(self):
+        """The first practice buy: $15.81 over 15 near-equal funds once put $5.86 into a single fund."""
+        targets = {f"F{i:02d}": 0.07 if i < 10 else 0.06 for i in range(15)}
+        plan = split(1_581, targets)
+        self.assertEqual(len(plan), 14)  # only one fund has to wait
+        self.assertEqual(sum(plan.values()), 1_581)
+        self.assertTrue(all(100 <= c <= 118 for c in plan.values()), plan)
+
+    def test_random_plans_keep_every_rule(self):
+        import random
+        rng = random.Random(7)
+        for _ in range(3_000):
+            names = [f"F{i}" for i in range(rng.randint(1, 15))]
+            cuts = sorted(rng.sample(range(1, 100), len(names) - 1))
+            targets = {s: (b - a) / 100 for s, a, b in zip(names, [0, *cuts], [*cuts, 100])}
+            holdings = {s: rng.choice([0, rng.randint(0, 20_000)]) for s in names}
+            amount, minimum = rng.randint(1, 20_000), rng.choice([100, 500])
+            plan = split(amount, targets, holdings, minimum)
+            self.assertEqual(plan == {}, amount < minimum)
+            if plan:
+                self.assertEqual(sum(plan.values()), amount)
+                self.assertTrue(all(type(c) is int and c >= minimum for c in plan.values()), plan)
+                self.assertLessEqual(set(plan), set(targets))
+                self.assertEqual(plan, split(amount, dict(reversed(targets.items())), holdings, minimum))
 
     def test_under_one_dollar_is_nothing(self):
         self.assertEqual(split(99, TARGETS), {})

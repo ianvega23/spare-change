@@ -156,7 +156,7 @@ Run order:
 6. **Caps:** clamp the buy to `MONTHLY_CAP` minus what's been invested this month. The rest stays in the pot.
 7. **Cash check:** if Alpaca cash is less than the buy → alert "top up Alpaca", stop, pot untouched.
 8. **Split** the buy across `targets.json` (§5). Drop any slice under $1 (Alpaca's minimum notional) and
-   give it to the most-underweight holding.
+   share it among the rest (ADR 0016).
 9. **Validate** targets and the split with `guard.py`. Any failure → no orders, alert.
 10. **Order** each slice: notional market `day` order, `client_order_id = "spare-" + sha256(batch_id + symbol)[:24]`,
     where `batch_id` is derived from the round-up ids in this pot. A retry makes the same ids, and Alpaca

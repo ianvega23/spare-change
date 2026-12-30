@@ -69,8 +69,9 @@ def split(amount_cents: int, targets: dict[str, float],
     Each holding's gap is how far it would sit below its target after this buy. The buy is shared
     in proportion to those gaps, so new money steers the portfolio toward the target. With no
     holdings (or a portfolio already on target) that is simply proportional to the weights.
-    Slices under $1 are dropped and given to the most underweight holding. Returns {} if the
-    amount can't make even one $1 order. The slices always add up to `amount_cents`.
+    If a slice comes out under $1, the smallest one is dropped and the whole amount is shared again
+    among the rest, until every slice is at least $1 (docs/adr/0016). Returns {} if the amount
+    can't make even one $1 order. The slices always add up to `amount_cents`.
     """
     minimum = max(MIN_ORDER_CENTS, min_order_cents)  # a broker can raise the minimum, never lower it
     if amount_cents < minimum or not targets:
@@ -80,29 +81,22 @@ def split(amount_cents: int, targets: dict[str, float],
     after = sum(holdings.values()) + amount_cents
     # All integer arithmetic, in units of cent-percent.
     gaps = {s: max(0, pct[s] * after - 100 * holdings[s]) for s in targets}
-    total_gap = sum(gaps.values())
-    if total_gap <= 0:
-        gaps, total_gap = dict(pct), sum(pct.values())
+    if sum(gaps.values()) <= 0:
+        gaps = pct
 
-    # Largest-remainder rounding so the slices sum exactly to the amount.
-    slices = {s: amount_cents * gaps[s] // total_gap for s in targets}
-    remainders = {s: amount_cents * gaps[s] % total_gap for s in targets}
-    leftover = amount_cents - sum(slices.values())
-    for s in sorted(targets, key=lambda s: (-remainders[s], s))[:leftover]:
-        slices[s] += 1
-
-    # Fold any slice under $1 into the most underweight holding that remains.
-    while True:
-        small = [s for s, c in slices.items() if 0 < c < minimum]
-        if not small:
-            break
-        smallest = min(small, key=lambda s: (slices[s], s))
-        others = [s for s, c in slices.items() if c > 0 and s != smallest]
-        if not others:
-            return {}
-        receiver = max(others, key=lambda s: (gaps[s], slices[s], s))
-        slices[receiver] += slices.pop(smallest)
-    return {s: c for s, c in slices.items() if c > 0}
+    active = [s for s in targets if gaps[s] > 0]
+    while active:
+        # Largest-remainder rounding so the slices sum exactly to the amount.
+        total = sum(gaps[s] for s in active)
+        slices = {s: amount_cents * gaps[s] // total for s in active}
+        leftover = amount_cents - sum(slices.values())
+        for s in sorted(active, key=lambda s: (-(amount_cents * gaps[s] % total), s))[:leftover]:
+            slices[s] += 1
+        smallest = min(active, key=lambda s: (slices[s], s))
+        if slices[smallest] >= minimum:
+            return slices
+        active.remove(smallest)  # too small to order: share its money among the rest
+    return {}
 
 
 def batch_id(previous_batch_id: str, roundup_ids: list[str]) -> str:
