@@ -4,17 +4,15 @@ from __future__ import annotations
 import json
 import shutil
 import tempfile
-import time
 
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase, override_settings
 
 from spare.core.state import State
 from spare.export import schema
-from web import buy, crypto, dashboard, tokens, totp
-from web.models import AuditEvent, OwnerSecurity, TradingSwitch
+from web import buy, dashboard, tokens
+from web.models import AuditEvent, TradingSwitch
 
-SECRET = totp.new_secret()
 GOOD = {"VTI": "35", "VXUS": "20", "BND": "20", "SGOV": "15", "VNQ": "10"}
 
 
@@ -27,12 +25,8 @@ class Dashboard(TestCase):
         o.enable()
         self.addCleanup(o.disable)
         self.user = get_user_model().objects.create_user("owner", password="a long passphrase 123")
-        OwnerSecurity.objects.create(user=self.user, totp_secret=crypto.encrypt("totp", SECRET))
         self.c = Client()
         self.c.force_login(self.user)
-
-    def code(self):
-        return totp._code(SECRET, int(time.time()) // 30)
 
     def api_post(self, path, body=b"{}", origin="http://testserver", marker=None):
         marker = marker or {"/api/refresh": "refresh", "/api/targets/check": "targets-check"}[path]
@@ -86,23 +80,19 @@ class Dashboard(TestCase):
         self.assertEqual(self.api_post("/api/targets/check", b"[]").json()["error"]["code"], "bad_input")
         self.assertEqual(self.api_post("/api/targets/check", json.dumps({"weights_bps": {"VTI": 1}}), origin="http://evil.example").status_code, 403)
 
-    def form(self, values=GOOD, code=None):
-        data = {f"pct-{k}": v for k, v in values.items()}
-        data["code"] = code if code is not None else self.code()
-        return self.c.post("/targets/", data)
+    def form(self, values=GOOD):
+        return self.c.post("/targets/", {f"pct-{k}": v for k, v in values.items()})
 
-    def test_targets_page_saves_only_with_a_good_code_and_valid_weights(self):
+    def test_targets_page_saves_only_valid_weights_and_asks_for_no_code(self):
         page = self.c.get("/targets/")
         self.assertContains(page, "pct-VTI")
         self.assertContains(page, 'aria-current="page"')
-        self.assertEqual(self.form(code="000000").status_code, 400)
-        self.assertEqual(State(self.dir).ensure().targets(), {})
+        self.assertNotContains(page, 'name="code"')
         r = self.form({"VTI": "40", "BND": "60"})
         self.assertEqual(r.status_code, 400)
         self.assertContains(r, "over the limit", status_code=400)
         self.assertEqual(State(self.dir).ensure().targets(), {})
-        time.sleep(0)  # each save needs a fresh code: reuse the step only after the next one
-        r = self.form(code=totp._code(SECRET, int(time.time()) // 30 + 1))
+        r = self.form()
         self.assertEqual(r.status_code, 302, r.content[:500])
         saved = State(self.dir).ensure().targets()
         self.assertEqual(saved, {"BND": 0.2, "SGOV": 0.15, "VNQ": 0.1, "VTI": 0.35, "VXUS": 0.2})
@@ -111,12 +101,10 @@ class Dashboard(TestCase):
         self.assertIn('"set_targets"', decisions)
         self.assertEqual(self.c.get("/api/snapshot").json()["snapshot"]["targets"]["status"], "valid")
 
-    def test_targets_bad_numbers_and_lockout(self):
+    def test_targets_bad_numbers(self):
         self.assertContains(self.form({"VTI": "3.5"}), "whole numbers", status_code=400)
         self.assertContains(self.form({}), "at least one fund", status_code=400)
-        for _ in range(5):
-            self.form(code="000000")
-        self.assertContains(self.form(), "Too many wrong codes", status_code=400)
+        self.assertEqual(State(self.dir).ensure().targets(), {})
 
     def test_toml_dump_round_trips(self):
         import tomllib
@@ -130,11 +118,6 @@ class Dashboard(TestCase):
             self.assertContains(page, 'class="side"', msg_prefix=path)
             self.assertContains(page, 'href="/#/holdings"', msg_prefix=path)
         self.assertNotContains(Client().get("/signin/"), 'class="side"')
-
-    def test_a_refused_split_does_not_use_up_a_code(self):
-        code = self.code()
-        self.assertContains(self.form({"VTI": "40", "BND": "60"}, code=code), "over the limit", status_code=400)
-        self.assertEqual(self.form(code=code).status_code, 302)  # the same code still works
 
     def test_a_broken_config_is_a_sentence_not_a_500(self):
         State(self.dir).ensure().config_path.write_text("surprise = 1\n", encoding="utf-8")

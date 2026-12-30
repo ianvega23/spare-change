@@ -40,6 +40,9 @@ builder (`spare/export/build.py`), so the money numbers are computed exactly as 
 
 ### Who can get in (three locks)
 
+> Amended by ADR 0013: the third lock (app password + TOTP) and the TOTP prompts are gone; the verified
+> Cloudflare Access identity is the sign-in.
+
 1. **Cloudflare Access** allows exactly the owner's email (one-time code or Google sign-in). Nobody else
    reaches the VM at all.
 2. **The app checks the Access token** (`Cf-Access-Jwt-Assertion`, verified against the team's public keys,

@@ -53,7 +53,9 @@ def _guard() -> SigninGuard:
 
 @require_http_methods(["GET", "POST"])
 def signin(request):
-    if request.user.is_authenticated:
+    # Hosted (ADR 0013): Google through Cloudflare Access is the sign-in, so there is no form to fill in.
+    # The password-and-code form below is only for the owner's PC in dev mode, where Access is off.
+    if request.user.is_authenticated or settings.ACCESS_REQUIRED:
         return redirect("home")
     error = None
     if request.method == "POST":
@@ -97,6 +99,8 @@ def signout(request):
     if request.user.is_authenticated:
         AuditEvent.objects.create(kind="signout")
     logout(request)
+    if settings.ACCESS_REQUIRED:  # end the Cloudflare session too, or the next page would sign straight back in
+        return redirect("/cdn-cgi/access/logout")
     return redirect("signin")
 
 
@@ -308,7 +312,7 @@ def buy_pause(request):
 @require_POST
 def buy_live(request):
     if request.POST.get("live") == "1":
-        problem = buy.set_live(request.user, request.POST.get("code", "")[:12])
+        problem = buy.set_live(request.POST.get("confirm", "")[:60])
         request.session["flash"] = problem or "Real orders are on. The next buy day places real orders."
     else:
         buy.set_dry_run()
@@ -389,17 +393,10 @@ def targets_page(request):
             errors = [problem]
         else:
             try:
-                found = dashboard.guard_errors(weights)  # before the code: a refused split never uses up a code
-                if not found:
-                    with transaction.atomic():
-                        problem = buy.check_code(request.user, request.POST.get("code", "")[:12], refused_kind="targets_refused")
-                    if problem:
-                        errors = [problem]
-                    else:
-                        found = dashboard.save_targets(weights)
+                found = dashboard.save_targets(weights)  # checks with the real guard before writing
                 if found:
                     errors = [TARGET_ERRORS.get(e["code"], TARGET_ERRORS["other"]).format(sym=e["symbol"] or "One fund") for e in found]
-                elif not errors:
+                else:
                     request.session["flash"] = "Targets saved. The next buy follows them."
                     return redirect("targets")
             except ConfigError:

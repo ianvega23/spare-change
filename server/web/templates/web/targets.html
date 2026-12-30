@@ -19,7 +19,6 @@
       {% endfor %}</tbody>
       <tfoot><tr><th scope="row">Total last saved or entered</th><td></td><td class="num fig">{{ total }}%</td></tr></tfoot>
     </table>
-    <p><label for="code">Code from your authenticator app</label><br><input class="pct-field" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" required></p>
     <p><button class="btn" type="submit">{% if has_targets %}Save changes{% else %}Save targets{% endif %}</button></p>
     <p class="muted">Saving checks everything against the guardrails first. Changing targets never places an order; the next buy follows them.</p>
   </form>

@@ -4,7 +4,7 @@
 <div class="page">
   <div class="page-head">
     <h1 id="page-title">Bank</h1>
-    <p class="page-sub">Plaid reads your card purchases so Spare Change can work out round-ups. It cannot move money.</p>
+    <p class="page-sub">Plaid reads your card purchases so Pocketful can work out round-ups. It cannot move money.</p>
   </div>
   {% if message %}<div class="notice notice-ink" role="status"><div class="notice-body"><p class="notice-title">{{ message }}</p></div></div>{% endif %}
   {% if not configured %}
@@ -25,7 +25,7 @@
   {% else %}
     <section class="sheet">
       <h2>Link your bank</h2>
-      <p>Plaid opens its own window. You sign in to your bank there; Spare Change never sees your bank password and only gets read access to transactions.</p>
+      <p>Plaid opens its own window. You sign in to your bank there; Pocketful never sees your bank password and only gets read access to transactions.</p>
       <p><button class="btn" id="link-bank" type="button" data-csrf="{{ csrf }}" data-relink="0">Link bank</button></p>
       <p id="bank-status" class="muted" role="status"></p>
     </section>

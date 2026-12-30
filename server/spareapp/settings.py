@@ -41,7 +41,7 @@ CSRF_TRUSTED_ORIGINS = [f"https://{h}" for h in ALLOWED_HOSTS if h not in ("127.
 # Bank and broker tokens are encrypted with this key (32 bytes, urlsafe base64). See web/crypto.py.
 TOKEN_KEY = _env("SPARE_TOKEN_KEY", "ZGV2LW9ubHktdG9rZW4ta2V5LTMyLWJ5dGVzISEhISE=")
 
-# Cloudflare Access (docs/adr/0012 "three locks"). Required unless SPARE_DEV=1.
+# Cloudflare Access (ADR 0012; it is the sign-in, ADR 0013). Required unless SPARE_DEV=1.
 ACCESS_REQUIRED = not DEV or os.environ.get("SPARE_ACCESS_REQUIRED") == "1"
 ACCESS_TEAM_DOMAIN = os.environ.get("SPARE_ACCESS_TEAM_DOMAIN", "")  # e.g. yourteam.cloudflareaccess.com
 ACCESS_AUD = os.environ.get("SPARE_ACCESS_AUD", "")
@@ -98,6 +98,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "web.access.AccessLoginMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "web.headers.SecurityHeadersMiddleware",
 ]

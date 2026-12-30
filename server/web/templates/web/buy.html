@@ -29,9 +29,9 @@
       <p>Real orders stay off until:</p>
       <ul class="issues">{% for b in blockers %}<li>{{ b }}</li>{% endfor %}</ul>
     {% else %}
-      <p>Everything is ready. Turning on real orders needs a code from your authenticator app.</p>
+      <p>Everything is ready. To turn on real orders, type <strong>turn on real orders</strong> below. Real money will be invested on the next buy day.</p>
       <form method="post" action="/buy/live">{% csrf_token %}<input type="hidden" name="live" value="1">
-        <p><label for="code">Authenticator code</label><br><input class="pct-field" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" required></p>
+        <p><label for="confirm">Type: turn on real orders</label><br><input class="pct-field field-wide" id="confirm" name="confirm" autocomplete="off" required></p>
         <p><button class="btn" type="submit">Turn on real orders</button></p></form>
     {% endif %}
   </section>

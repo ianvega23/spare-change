@@ -7,7 +7,7 @@ the app's own state folder, with the same snapshot builder and schema the local 
   whether orders are real, so the config the builder sees is the stored one with `dry_run` and `alpaca_env` set
   from the switch and the Alpaca connection (and a passed go-live gate only while real orders are on).
 - POST /api/targets/check: spare.targets_cli.check with the state folder's limits.
-- Targets are saved by the server-rendered /targets/ page (with an authenticator code), never by the browser code.
+- Targets are saved by the server-rendered /targets/ page, never by the browser code.
 """
 from __future__ import annotations
 

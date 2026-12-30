@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 import shutil
 import tempfile
-import time
 from io import StringIO
 
 from django.contrib.auth import get_user_model
@@ -13,12 +12,11 @@ from django.test import Client, TestCase, override_settings
 
 from spare.core.http import Response
 from spare.core.state import State
-from web import alpaca, buy, crypto, notify, plaid, tokens, totp
-from web.models import AuditEvent, OwnerSecurity
+from web import alpaca, buy, notify, plaid, tokens
+from web.models import AuditEvent
 
 MONDAY = "2026-12-28"
 TARGETS = {"VTI": 0.35, "VXUS": 0.20, "BND": 0.20, "SGOV": 0.15, "VNQ": 0.10}
-TOTP_SECRET = totp.new_secret()
 
 
 class FakeAlpaca:
@@ -65,7 +63,6 @@ class Buy(TestCase):
         st = State(self.dir).ensure()
         st._write_json("targets.json", {"targets": TARGETS, "source": "test"})
         self.user = get_user_model().objects.create_user("owner", password="a long passphrase 123")
-        OwnerSecurity.objects.create(user=self.user, totp_secret=crypto.encrypt("totp", TOTP_SECRET))
         self.alp, self.pl = FakeAlpaca(), FakePlaid()
         for mod, fake in ((alpaca, self.alp), (plaid, self.pl)):
             orig = mod.TRANSPORT
@@ -81,9 +78,6 @@ class Buy(TestCase):
         tokens.put("plaid", json.dumps({"access_token": "access-production-1", "env": "production", "accounts": []}))
         self.c = Client()
         self.c.force_login(self.user)
-
-    def code(self):
-        return totp._code(TOTP_SECRET, int(time.time()) // 30)
 
     def two_dry_run_days(self):
         """Two dry runs with a plan, on two different days (the earlier one moved back a day)."""
@@ -113,25 +107,24 @@ class Buy(TestCase):
         with self.assertRaises(BrokerError):
             buy.NoOrders(object()).submit_notional_buy("VTI", 100, "x", MONDAY)
 
-    def test_live_needs_dry_runs_a_live_account_and_a_fresh_code(self):
+    def test_live_needs_dry_runs_a_live_account_and_the_typed_phrase(self):
         self.assertIn("dry runs", " ".join(buy.live_blockers()))
-        self.assertIsNotNone(buy.set_live(self.user, self.code()))
+        self.assertIsNotNone(buy.set_live(buy.CONFIRM_LIVE))
         buy.run(MONDAY)
         buy.run(MONDAY)
         self.assertIn("different days", " ".join(buy.live_blockers()))  # two runs on one day are not enough
         self.two_dry_run_days()
         self.assertEqual(buy.live_blockers(), [])
-        self.assertEqual(buy.set_live(self.user, "000000"), "That code did not work.")
+        for wrong in ("", "yes", "turn on orders", "000000"):
+            self.assertEqual(buy.set_live(wrong), 'Type "turn on real orders" to confirm.')
         self.assertFalse(buy.is_live())
-        code = self.code()
-        self.assertIsNone(buy.set_live(self.user, code))
+        self.assertTrue(AuditEvent.objects.filter(kind="live_switch_refused").exists())
+        self.assertIsNone(buy.set_live("  Turn On  Real orders "))  # case and spacing do not matter
         self.assertTrue(buy.is_live())
-        buy.set_dry_run()
-        self.assertEqual(buy.set_live(self.user, code), "That code did not work.")  # no replay
 
     def test_live_run_places_orders_once_with_deterministic_ids(self):
         self.two_dry_run_days()
-        self.assertIsNone(buy.set_live(self.user, self.code()))
+        self.assertIsNone(buy.set_live(buy.CONFIRM_LIVE))
         r = buy.run(MONDAY)
         self.assertEqual(r["status"], "bought")
         posts = self.alp.orders()
@@ -150,7 +143,7 @@ class Buy(TestCase):
         buy.run(MONDAY)
         buy.run(MONDAY)
         self.assertIn("paper account", " ".join(buy.live_blockers()))
-        self.assertIsNotNone(buy.set_live(self.user, self.code()))
+        self.assertIsNotNone(buy.set_live(buy.CONFIRM_LIVE))
         self.assertEqual(buy.run(MONDAY)["status"], "dry_run")
 
     def test_pause_stops_everything(self):
@@ -211,13 +204,13 @@ class Buy(TestCase):
         self.c.post("/buy/pause", {"paused": "0"})
         self.assertFalse(buy.paused())
         self.two_dry_run_days()
-        r = self.c.post("/buy/live", {"live": "1", "code": "000000"})
-        self.assertContains(self.c.get(r["Location"]), "That code did not work.")
+        r = self.c.post("/buy/live", {"live": "1", "confirm": "yes"})
+        self.assertContains(self.c.get(r["Location"]), "to confirm.")
         self.assertFalse(buy.is_live())
         self.assertEqual(self.c.get("/buy/run").status_code, 405)
         csrf = Client(enforce_csrf_checks=True)
         csrf.force_login(self.user)
-        self.assertEqual(csrf.post("/buy/live", {"live": "1", "code": self.code()}).status_code, 403)
+        self.assertEqual(csrf.post("/buy/live", {"live": "1", "confirm": buy.CONFIRM_LIVE}).status_code, 403)
 
     def test_run_buy_command(self):
         out = StringIO()
@@ -229,12 +222,12 @@ class Buy(TestCase):
         with override_settings(PLAID_ENV="sandbox"):
             tokens.put("plaid", json.dumps({"access_token": "access-sandbox-1", "env": "sandbox", "accounts": []}))
             self.assertIn("test bank", " ".join(buy.live_blockers()))
-            self.assertIsNotNone(buy.set_live(self.user, self.code()))
+            self.assertIsNotNone(buy.set_live(buy.CONFIRM_LIVE))
             self.assertFalse(buy.is_live())
 
     def test_any_connection_change_turns_real_orders_off(self):
         self.two_dry_run_days()
-        self.assertIsNone(buy.set_live(self.user, self.code()))
+        self.assertIsNone(buy.set_live(buy.CONFIRM_LIVE))
         self.assertTrue(buy.is_live())
         tokens.put("alpaca", json.dumps({"token": "another-account", "env": "live"}))
         self.assertFalse(buy.is_live())
@@ -253,11 +246,8 @@ class Buy(TestCase):
         TradingSwitch.objects.update_or_create(pk=1, defaults={"live": True, "changed_at": tz.now() - timedelta(days=30)})
         self.assertFalse(buy.is_live())  # the approval predates the current connection
 
-    def test_wrong_live_codes_lock_out_like_sign_in(self):
-        self.two_dry_run_days()
-        for _ in range(5):
-            self.assertEqual(buy.set_live(self.user, "000000"), "That code did not work.")
-        self.assertIn("Too many wrong codes", buy.set_live(self.user, self.code()))
+    def test_blockers_win_over_the_phrase(self):
+        self.assertIsNotNone(buy.set_live(buy.CONFIRM_LIVE))  # no dry runs yet
         self.assertFalse(buy.is_live())
 
     def test_unexpected_errors_are_recorded_not_raised(self):

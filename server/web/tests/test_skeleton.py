@@ -193,6 +193,72 @@ class Signin(TestCase):
         self.assertEqual(self.c.get("/signout/").status_code, 405)
 
 
+class HostedGoogleSignin(TestCase):
+    """ADR 0013: behind Cloudflare Access, the verified Google identity is the sign-in. No password, no code."""
+
+    def setUp(self):
+        self.j = Jwt()
+        keys = self.j.keyset()
+        orig = access.KeySet
+        access.KeySet = lambda *a, **k: keys
+        self.addCleanup(setattr, access, "KeySet", orig)
+        o = override_settings(ACCESS_REQUIRED=True, ACCESS_TEAM_DOMAIN=Jwt.TEAM, ACCESS_AUD=Jwt.AUD, ACCESS_EMAIL=Jwt.EMAIL)
+        o.enable()
+        self.addCleanup(o.disable)
+        self.c = Client(HTTP_CF_ACCESS_JWT_ASSERTION=self.j.token())
+
+    def test_a_valid_access_token_signs_the_owner_in(self):
+        r = self.c.get("/")
+        self.assertContains(r, '<meta name="spare-hosted" content="1">')
+        users = list(get_user_model().objects.all())
+        self.assertEqual([u.username for u in users], [Jwt.EMAIL])
+        self.assertFalse(users[0].has_usable_password())
+        self.c.get("/account/")
+        self.assertEqual(get_user_model().objects.count(), 1)
+        self.assertEqual(AuditEvent.objects.filter(kind="signin").count(), 1)  # the session carries on
+
+    def test_without_a_valid_token_nothing_is_reached(self):
+        self.assertEqual(Client().get("/").status_code, 403)
+        bad = Client(HTTP_CF_ACCESS_JWT_ASSERTION=self.j.token(email="someone@example.com"))
+        self.assertEqual(bad.get("/").status_code, 403)
+        self.assertEqual(get_user_model().objects.count(), 0)
+
+    def test_an_existing_owner_is_reused(self):
+        owner = get_user_model().objects.create_user("owner", password="a long passphrase 123")
+        self.c.get("/")
+        self.assertEqual(list(get_user_model().objects.all()), [owner])
+
+    def test_the_old_form_is_skipped_and_sign_out_ends_the_cloudflare_session(self):
+        self.assertEqual(self.c.get("/signin/")["Location"], "/")
+        self.c.get("/")
+        r = self.c.post("/signout/")
+        self.assertEqual(r["Location"], "/cdn-cgi/access/logout")
+        self.assertTrue(AuditEvent.objects.filter(kind="signout").exists())
+        self.assertNotIn("_auth_user_id", self.c.session)
+
+    def test_a_deactivated_owner_is_refused(self):
+        get_user_model().objects.create_user("owner", is_active=False)
+        self.assertEqual(self.c.get("/").status_code, 403)
+        self.assertFalse(AuditEvent.objects.filter(kind="signin").exists())
+
+    def test_targets_and_live_switch_still_need_csrf(self):
+        csrf = Client(enforce_csrf_checks=True, HTTP_CF_ACCESS_JWT_ASSERTION=self.j.token())
+        csrf.get("/")
+        self.assertEqual(csrf.post("/targets/", {"pct-VTI": "100"}).status_code, 403)
+        self.assertEqual(csrf.post("/buy/live", {"live": "1", "confirm": "turn on real orders"}).status_code, 403)
+
+
+class DevModeIgnoresAccessHeader(TestCase):
+    def test_a_token_header_alone_signs_no_one_in_when_access_is_off(self):
+        j = Jwt()
+        with override_settings(ACCESS_REQUIRED=False):
+            c = Client(HTTP_CF_ACCESS_JWT_ASSERTION=j.token())
+            r = c.get("/")
+            self.assertEqual(r.status_code, 302)
+            self.assertIn("/signin/", r["Location"])
+        self.assertEqual(get_user_model().objects.count(), 0)
+
+
 class Headers(TestCase):
     def test_strict_headers_on_every_page(self):
         for path in ("/signin/", "/healthz", "/tokens.css"):
@@ -237,6 +303,13 @@ class MiddlewareOrder(TestCase):
         for later in ("django.contrib.sessions.middleware.SessionMiddleware", "django.middleware.csrf.CsrfViewMiddleware",
                       "django.contrib.auth.middleware.AuthenticationMiddleware"):
             self.assertLess(i, mw.index(later), later)
+
+    def test_access_sign_in_runs_after_access_and_auth(self):
+        from django.conf import settings
+        mw = settings.MIDDLEWARE
+        j = mw.index("web.access.AccessLoginMiddleware")
+        self.assertLess(mw.index("web.access.CloudflareAccessMiddleware"), j)
+        self.assertLess(mw.index("django.contrib.auth.middleware.AuthenticationMiddleware"), j)
 
 
 class Settings(TestCase):

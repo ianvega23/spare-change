@@ -1,4 +1,4 @@
-"""Lock 2 of 3 (docs/adr/0012): every request must carry a valid Cloudflare Access token for the owner.
+"""Every request must carry a valid Cloudflare Access token for the owner (ADR 0012), and that is the sign-in (ADR 0013).
 
 Cloudflare Access puts a signed JWT in the `Cf-Access-Jwt-Assertion` header of every request it lets through.
 We verify it ourselves (RS256 against the team's published keys, audience, issuer, expiry, email), so a request
@@ -120,8 +120,48 @@ class CloudflareAccessMiddleware:
     def __call__(self, request):
         if self.required:
             try:
-                verify(request.META.get(HEADER, ""), self.keys, team_domain=settings.ACCESS_TEAM_DOMAIN,
-                       aud=settings.ACCESS_AUD, email=settings.ACCESS_EMAIL, now=time.time())
+                claims = verify(request.META.get(HEADER, ""), self.keys, team_domain=settings.ACCESS_TEAM_DOMAIN,
+                                aud=settings.ACCESS_AUD, email=settings.ACCESS_EMAIL, now=time.time())
             except AccessError:
                 return HttpResponseForbidden("forbidden", content_type="text/plain")
+            request.access_email = claims["email"].lower()
+        return self.get_response(request)
+
+
+def owner_for(email: str):
+    """The one account. Made on first visit, with no usable password: Google through Cloudflare is the sign-in."""
+    from django.contrib.auth import get_user_model
+    from django.db import IntegrityError
+
+    User = get_user_model()
+    user = User.objects.order_by("pk").first()
+    if user is not None:
+        return user
+    try:
+        user = User(username=email[:150])
+        user.set_unusable_password()
+        user.save()
+        return user
+    except IntegrityError:  # two first requests at once: the other one made it
+        return User.objects.order_by("pk").first()
+
+
+class AccessLoginMiddleware:
+    """ADR 0013: a request that passed the Access check above is the owner, so sign them in. No password, no code.
+    Must sit after AuthenticationMiddleware. Does nothing where Access is off (the owner's PC in dev mode)."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        email = getattr(request, "access_email", None)
+        if email and not request.user.is_authenticated:
+            from django.contrib.auth import login
+
+            from .models import AuditEvent
+            user = owner_for(email)
+            if not user.is_active:  # a deactivated owner is a kill switch, not a sign-in on every request
+                return HttpResponseForbidden("forbidden", content_type="text/plain")
+            login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+            AuditEvent.objects.create(kind="signin")
         return self.get_response(request)
