@@ -21,6 +21,7 @@ teller/  # left over from the removed Teller flow: keep old tokens out of git
 plaid/
 state/
 ledger.jsonl
+practice-ledger.jsonl
 *.sqlite3
 server/dev-state/
 *.sqlite3-wal

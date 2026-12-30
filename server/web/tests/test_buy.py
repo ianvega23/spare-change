@@ -98,21 +98,137 @@ class Buy(TestCase):
         self.assertTrue(AuditEvent.objects.filter(kind="buy_dry_run").exists())
         self.assertIn("dry run", self.mail[-1]["Subject"])
 
-    def test_paper_keys_plan_a_dry_run_but_can_never_place_real_orders(self):
+    def paper(self):
         tokens.put("alpaca", json.dumps({"key_id": "PKTEST1234", "secret_key": "secret1234", "env": "paper"}))
+
+    def test_paper_places_practice_orders_only_at_the_paper_address(self):
+        self.paper()
+        r = buy.run(MONDAY)
+        self.assertEqual((r["status"], r["mode"]), ("bought", "paper"))
+        self.assertEqual(len(self.alp.orders()), len(r["plan"]))
+        self.assertEqual(self.alp.hosts, {"paper-api.alpaca.markets"})
+        self.assertEqual(buy.run(MONDAY)["status"], "not_buy_day")  # once a week, as for real orders
+        self.assertEqual(len(self.alp.orders()), len(r["plan"]))
+        self.assertFalse(buy.is_live())
+        self.assertIn("practice", self.mail[0]["Subject"])
+        self.assertContains(self.c.get("/buy/"), "not real money")
+        self.assertEqual(self.c.get("/api/snapshot").json()["snapshot"]["mode"], "paper")
+
+    def test_pause_stops_practice_orders(self):
+        self.paper()
+        buy.set_paused(True)
+        self.assertEqual(buy.run(MONDAY)["status"], "paused")
+        self.assertEqual(self.alp.orders(), [])
+
+    def real_bytes(self):
+        path = State(self.dir).root / "ledger.jsonl"
+        return path.read_bytes() if path.exists() else b""
+
+    def test_practice_never_writes_to_the_real_ledger_and_live_keeps_every_safeguard(self):
+        plaid.sync(MONDAY)
+        before, pot = self.real_bytes(), State(self.dir).ledger().pot_cents()
+        self.assertGreater(pot, 0)
+        self.paper()
+        practice = buy.run(MONDAY)
+        self.assertEqual(sum(practice["plan"].values()), pot)  # the same round-ups, invested with play money
+        self.assertEqual(self.real_bytes(), before)
+        orders = len(self.alp.orders())
+        tokens.put("alpaca", json.dumps({"token": "tok-abc", "env": "live"}))
+        self.assertEqual(buy.dry_runs_with_plan(), 0)  # practice does not count toward real orders
+        self.assertIsNotNone(buy.set_live(buy.CONFIRM_LIVE))
+        r = buy.run(MONDAY)
+        self.assertEqual((r["status"], r["pot_cents"]), ("dry_run", pot))
+        self.assertEqual(len(self.alp.orders()), orders)
+        self.assertEqual(State(self.dir).ledger().holdings_cents(), {})
+
+    def test_real_buys_survive_switching_between_live_and_paper(self):
         self.two_dry_run_days()
+        self.assertIsNone(buy.set_live(buy.CONFIRM_LIVE))
+        self.assertEqual(buy.run(MONDAY)["status"], "bought")
+        before, real = self.real_bytes(), State(self.dir).ledger().holdings_cents()
+        for _ in range(2):
+            self.paper()
+            buy.run(MONDAY)
+            self.assertEqual(self.real_bytes(), before)
+            tokens.put("alpaca", json.dumps({"token": "tok-abc", "env": "live"}))
+            self.assertEqual(buy.run(MONDAY)["status"], "not_buy_day")  # the real buy still counts for this week
+            self.assertEqual(State(self.dir).ledger().holdings_cents(), real)
+
+    def test_orders_already_in_the_paper_account_never_reach_the_real_ledger(self):
+        order = {"id": "1", "client_order_id": "spare-lost", "symbol": "VTI", "notional": "5.00", "side": "buy",
+                 "status": "filled", "submitted_at": MONDAY + "T15:00:00Z", "filled_qty": "0.01", "filled_avg_price": "350"}
+        real_call = self.alp.__call__
+
+        def with_order(method, url, headers, body):
+            if method == "GET" and url.split("?")[0].endswith("/v2/orders"):
+                return Response(200, json.dumps([order]).encode(), {})
+            return real_call(method, url, headers, body)
+        alpaca.TRANSPORT = with_order
+        self.paper()
+        before = self.real_bytes()
+        buy.run(MONDAY)
+        self.assertIn("spare-lost", (State(self.dir).root / buy.PRACTICE_LEDGER).read_text())
+        self.assertEqual(self.real_bytes(), before)
+
+    def test_the_dashboard_shows_practice_only_while_paper_is_connected(self):
+        plaid.sync(MONDAY)
+        real = json.dumps(self.c.get("/api/snapshot").json()["snapshot"]["holdings"])
+        self.paper()
+        buy.run(MONDAY)
+        snap = self.c.get("/api/snapshot").json()["snapshot"]
+        self.assertEqual(snap["mode"], "paper")
+        self.assertNotEqual(json.dumps(snap["holdings"]), real)
+        buy.set_paused(True)
+        tokens.put("alpaca", json.dumps({"token": "tok-abc", "env": "live"}))  # even paused, before any run
+        self.assertEqual(json.dumps(self.c.get("/api/snapshot").json()["snapshot"]["holdings"]), real)
+
+    def test_the_dashboard_adds_new_roundups_to_practice_without_writing(self):
+        from web import dashboard
+        self.paper()
+        buy.run(MONDAY)
+        path = State(self.dir).root / buy.PRACTICE_LEDGER
+        before = path.read_bytes()
+        new = {"type": "roundup", "at": "x", "txn_id": "new", "date": MONDAY, "cents": 5, "amount_cents": 95, "merchant": "m"}
+        view = dashboard._practice_view(self.real_bytes() + json.dumps(new).encode() + b"\n")
+        self.assertTrue(view.startswith(before))
+        self.assertEqual(view.count(b'"new"'), 1)
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_a_damaged_ledger_is_reported_not_hidden(self):
+        plaid.sync(MONDAY)
+        self.paper()
+        buy.run(MONDAY)
+        root = State(self.dir).root
+        for name in (buy.PRACTICE_LEDGER, "ledger.jsonl"):
+            good = (root / name).read_bytes()
+            (root / name).write_bytes(b"not json\n" + good)
+            with self.subTest(name=name):
+                r = self.c.get("/api/snapshot")
+                self.assertEqual(r.status_code, 200)
+                self.assertFalse(r.json()["ok"])
+            (root / name).write_bytes(good)
+        self.assertTrue(self.c.get("/api/snapshot").json()["ok"])
+        (root / buy.PRACTICE_LEDGER).unlink()
+        self.assertTrue(self.c.get("/api/snapshot").json()["ok"])  # none yet: the real round-ups
+        (root / buy.PRACTICE_LEDGER).mkdir()  # cannot be read as a file
+        r = self.c.get("/api/snapshot")
+        self.assertEqual((r.status_code, r.json()["ok"]), (200, False))
+
+    def test_paper_keys_can_never_place_real_orders(self):
+        self.paper()
+        buy.run(MONDAY)
         self.assertEqual(self.alp.calls[-1][2]["APCA-API-KEY-ID"], "PKTEST1234")
         self.assertNotIn("api.alpaca.markets", self.alp.hosts)
         self.assertIn("paper-api.alpaca.markets", self.alp.hosts)
-        self.assertEqual(buy.dry_runs_with_plan(), 2)
         self.assertIn("paper account", buy.set_live("turn on real orders"))
         row = buy.switch()
         row.live = True  # even if the switch were somehow on
         row.save()
         AuditEvent.objects.create(kind="live_on")
         self.assertFalse(buy.is_live())
-        self.assertEqual(buy.run(MONDAY)["status"], "dry_run")
-        self.assertEqual(self.alp.orders(), [])
+        self.assertEqual(buy.order_mode(alpaca.stored()), "paper")
+        buy.run(MONDAY)
+        self.assertNotIn("api.alpaca.markets", self.alp.hosts)
 
     def test_config_cannot_switch_off_dry_run_without_the_live_switch(self):
         (State(self.dir).config_path).write_text("dry_run = false\nalpaca_env = \"live\"\n", encoding="utf-8")
@@ -161,7 +277,8 @@ class Buy(TestCase):
         buy.run(MONDAY)
         self.assertIn("paper account", " ".join(buy.live_blockers()))
         self.assertIsNotNone(buy.set_live(buy.CONFIRM_LIVE))
-        self.assertEqual(buy.run(MONDAY)["status"], "dry_run")
+        self.assertFalse(buy.is_live())
+        self.assertNotIn("api.alpaca.markets", self.alp.hosts)
 
     def test_pause_stops_everything(self):
         buy.set_paused(True)
