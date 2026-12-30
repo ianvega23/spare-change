@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import tomllib
 from datetime import datetime, timezone
+from pathlib import Path
 
 from django.conf import settings
 
@@ -62,15 +63,38 @@ def toml_dump(data: dict) -> str:
     return "\n".join(out) + "\n"
 
 
+def _practice_view(real: bytes) -> bytes:
+    """With a paper connection: the practice ledger plus round-ups synced since the last run (nothing is written).
+    If either ledger is damaged, that one goes through as it is, for the snapshot builder to refuse."""
+    path = Path(settings.STATE_DIR) / buy.PRACTICE_LEDGER
+    try:
+        practice = path.read_bytes() if path.exists() else b""
+    except OSError:
+        return b"unreadable"
+    try:
+        real_events = [json.loads(line) for line in real.splitlines() if line.strip()]
+    except ValueError:
+        return real
+    try:
+        extra = buy.missing_roundups(real_events, [json.loads(line) for line in practice.splitlines() if line.strip()])
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return practice or real
+    if practice and not practice.endswith(b"\n"):
+        return practice
+    return practice + b"".join(json.dumps(e, sort_keys=True).encode() + b"\n" for e in extra)
+
+
 def _effective_files(files: reader.StateFiles) -> reader.StateFiles:
     """The stored config with the app's real decision about orders written in (in memory only)."""
     conn = alpaca.stored()
-    live = buy.live_for(conn)
+    mode = buy.order_mode(conn)
+    if mode == "paper":
+        files.files["ledger.jsonl"] = _practice_view(files.files.get("ledger.jsonl", b""))
     raw = files.files.get("config.toml")
     files.files.pop("go_live.json", None)  # only the app's switch can make the mode live
     try:
         cfg = tomllib.loads(raw.decode("utf-8")) if raw else {}
-        cfg["dry_run"] = not live
+        cfg["dry_run"] = mode is None
         if conn:
             cfg["alpaca_env"] = conn["env"]
         files.files["config.toml"] = toml_dump(cfg).encode("utf-8")
@@ -79,7 +103,7 @@ def _effective_files(files: reader.StateFiles) -> reader.StateFiles:
         # unreadable instead, so the mode shows Unknown rather than possibly the wrong one.
         files.files["config.toml"] = b"[unreadable"
         return files
-    if live:
+    if mode == "live":
         files.files["go_live.json"] = b'{"passed": true, "by": "hosted live switch"}'
     return files
 

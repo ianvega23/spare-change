@@ -219,7 +219,7 @@ class ReadOnly(TestCase):
                 continue
             text = path.read_text(encoding="utf-8")
             if path.name == "buy.py":
-                self.assertRegex(text, r"if not live:\n\s+broker = NoOrders\(broker\)")
+                self.assertRegex(text, r"if mode is None:\n\s+broker = NoOrders\(broker\)")
                 self.assertEqual(text.count("AlpacaBroker("), 1)
                 continue
             self.assertNotIn("submit_notional_buy", text, path)

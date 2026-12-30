@@ -55,7 +55,8 @@ new posted purchases as round-ups in `SPARE_STATE_DIR`. Unlink revokes the token
 `/buy/` shows whether orders are live or a dry run, with Run now, Pause and the real-orders switch.
 `python manage.py run_buy` (the weekday timer) collects round-ups and, on your buy day, splits the pot by your
 targets with `spare.core.invest.run`: the monthly cap, every guardrail, deterministic order ids, no retried orders.
-It is a dry run (nothing placed) until you turn on real orders, which needs a live Alpaca connection, a linked
+With a paper connection it places practice orders in the paper account, kept in their own ledger (ADR 0015).
+With a live connection it is a dry run (nothing placed) until you turn on real orders, which needs a live Alpaca connection, a linked
 bank, valid targets, at least two dry runs that showed a plan, and typing "turn on real orders" (ADR 0013).
 Optional email: `SPARE_SMTP_HOST`, `SPARE_SMTP_PORT`, `SPARE_SMTP_USER`, `SPARE_SMTP_PASSWORD`, `SPARE_SMTP_FROM`,
 `SPARE_SMTP_TO`.

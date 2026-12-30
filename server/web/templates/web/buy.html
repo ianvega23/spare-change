@@ -8,7 +8,7 @@
   </div>
   {% if message %}<div class="notice notice-ink" role="status"><div class="notice-body"><p class="notice-title">{{ message }}</p></div></div>{% endif %}
   <div class="stats" role="group" aria-label="Buy status">
-    <div class="sheet stat"><p class="stat-label">Orders</p><p class="stat-value">{% if live %}Live{% else %}Dry run{% endif %}</p><p class="stat-note">{% if live %}Real orders on buy days{% else %}Shows what it would buy; places nothing{% endif %}</p></div>
+    <div class="sheet stat"><p class="stat-label">Orders</p><p class="stat-value">{% if live %}Live{% elif mode == "paper" %}Practice{% else %}Dry run{% endif %}</p><p class="stat-note">{% if live %}Real orders on buy days{% elif mode == "paper" %}Orders in your paper account, not real money{% else %}Shows what it would buy; places nothing{% endif %}</p></div>
     <div class="sheet stat"><p class="stat-label">Running</p><p class="stat-value">{% if paused %}Paused{% else %}On{% endif %}</p><p class="stat-note">{% if paused %}Nothing runs until you resume{% else %}Runs every weekday; buys on your buy day{% endif %}</p></div>
     <div class="sheet stat"><p class="stat-label">Dry runs with a plan</p><p class="stat-value">{{ seen }}</p><p class="stat-note">{{ need }} needed before live</p></div>
   </div>
@@ -18,7 +18,7 @@
       <form method="post" action="/buy/run">{% csrf_token %}<button class="btn" type="submit">Run now</button></form>
       <form method="post" action="/buy/pause">{% csrf_token %}<input type="hidden" name="paused" value="{% if paused %}0{% else %}1{% endif %}"><button class="btn btn-small" type="submit">{% if paused %}Resume{% else %}Pause{% endif %}</button></form>
     </div>
-    <p class="muted">Run now does the same as the daily run. In dry run it places nothing.</p>
+    <p class="muted">Run now does the same as the daily run. {% if mode == "paper" %}It places practice orders in your paper account. Pause stops them.{% else %}In dry run it places nothing.{% endif %}</p>
   </section>
   <section class="sheet">
     <h2>Real orders</h2>

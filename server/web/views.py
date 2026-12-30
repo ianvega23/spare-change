@@ -303,13 +303,17 @@ RUN_MESSAGES = {
     "alpaca_refused": "Alpaca no longer accepts the connection. Connect again.", "error": "The run failed. Nothing new was bought.",
     "disabled": "Spare Change is turned off in the settings.",
 }
+PRACTICE_MESSAGES = {
+    "bought": "Practice orders placed in your paper account. No real money was used.",
+    "cash_short": "Not enough practice money in your paper account. Do not add real money: reset it in Alpaca.",
+}
 
 
 @login_required
 @require_GET
 def buy_page(request):
     return render(request, "web/buy.html", {"section": "setup",
-        "live": buy.is_live(), "paused": buy.paused(), "blockers": buy.live_blockers(),
+        "live": buy.is_live(), "mode": buy.order_mode(alpaca.stored()), "paused": buy.paused(), "blockers": buy.live_blockers(),
         "events": AuditEvent.objects.filter(kind__in=BUY_KINDS)[:15], "message": request.session.pop("flash", None),
         "need": settings.MIN_DRY_RUNS_BEFORE_LIVE, "seen": buy.dry_runs_with_plan()})
 
@@ -318,7 +322,8 @@ def buy_page(request):
 @require_POST
 def buy_run(request):
     result = buy.run()
-    request.session["flash"] = RUN_MESSAGES.get(result["status"], "Done.")
+    messages = {**RUN_MESSAGES, **PRACTICE_MESSAGES} if result.get("mode") == "paper" else RUN_MESSAGES
+    request.session["flash"] = messages.get(result["status"], "Done.")
     return redirect("buy")
 
 
