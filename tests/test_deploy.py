@@ -55,6 +55,13 @@ class Deploy(unittest.TestCase):
         self.assertIn("never overwrites /etc/spare/spare.env", text)
         self.assertRegex(text, r"if \[ ! -f /etc/spare/spare.env \]")
 
+    def test_small_servers_get_swap_and_one_loopback_worker(self):
+        text = (DEPLOY / "install.sh").read_text(encoding="utf-8")
+        self.assertIn("fallocate -l 2G /swapfile", text)
+        override = text[text.index("small-server.conf"):]
+        self.assertIn("--bind 127.0.0.1:8000 --workers 1", override)
+        self.assertNotRegex(override.split("UNIT")[1], r"0\.0\.0\.0")
+
     def test_manage_sh_reads_the_env_file_like_systemd(self):
         text = (DEPLOY / "manage.sh").read_text(encoding="utf-8")
         self.assertIn("-p EnvironmentFile=/etc/spare/spare.env", text)

@@ -15,7 +15,9 @@ Budget an hour. Everything here is free except the domain (about $10 a year).
 ## 2. The server
 
 1. Oracle Console > Compute > Instances > Create: image **Ubuntu 24.04**, shape **VM.Standard.A1.Flex** with
-   1 OCPU and 6 GB memory, add your SSH public key, and keep the public IP for now (needed for SSH).
+   1 OCPU and 6 GB memory, add your SSH public key, and keep the public IP for now (needed for SSH). If A1 is
+   "out of capacity" everywhere, use **VM.Standard.E2.1.Micro** (Specialty and previous generation) with the x86
+   Ubuntu 24.04 image: `install.sh` adds 2 GB of swap and runs one web worker on servers under 2 GB of memory.
 2. In the instance's subnet security list, allow only SSH (port 22) inbound, **from your own IP address only**
    (source CIDR `<your-ip>/32`). Nothing else is opened: the website goes out through the Cloudflare tunnel.
    Keep Oracle's own iptables rules on the server; do not install ufw (Oracle advises against it on its images).
