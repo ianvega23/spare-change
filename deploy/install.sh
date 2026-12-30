@@ -24,6 +24,21 @@ PermitRootLogin no
 SSHD
 sshd -t && systemctl reload ssh
 
+echo "== small servers (Oracle's free E2.1.Micro has 1 GB): swap, and one web worker"
+MEM_KB=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
+if [ "$MEM_KB" -lt 2000000 ]; then
+  if ! swapon --show | grep -q /swapfile; then
+    fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile
+    grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+  fi
+  install -d /etc/systemd/system/spare-web.service.d
+  cat > /etc/systemd/system/spare-web.service.d/small-server.conf <<'UNIT'
+[Service]
+ExecStart=
+ExecStart=/srv/spare/venv/bin/gunicorn spareapp.wsgi:application --bind 127.0.0.1:8000 --workers 1 --threads 2 --timeout 60 --access-logfile - --access-logformat '%%(t)s "%%(m)s %%(U)s" %%(s)s'
+UNIT
+fi
+
 echo "== service user and folders"
 id spare >/dev/null 2>&1 || useradd --system --home-dir /srv/spare --shell /usr/sbin/nologin spare
 install -d -o spare -g spare -m 700 /srv/spare/state /srv/spare/db /srv/spare/backups /srv/spare/restore
