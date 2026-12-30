@@ -171,7 +171,8 @@ def run(day: str | None = None) -> dict:
                 return {"status": "paused"}
             try:
                 cfg = dataclasses.replace(load_config(st), dry_run=not live, alpaca_env=conn["env"])
-                broker = AlpacaBroker(oauth_token=conn["token"], env=conn["env"], allow_live=conn["env"] == "live",
+                broker = AlpacaBroker(oauth_token=conn.get("token"), key_id=conn.get("key_id", ""),
+                                      secret_key=conn.get("secret_key", ""), env=conn["env"], allow_live=conn["env"] == "live",
                                       transport=alpaca.TRANSPORT, sleep=lambda s: alpaca.SLEEP(s))
                 if not live:
                     broker = NoOrders(broker)

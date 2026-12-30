@@ -11,6 +11,7 @@ from django.db import transaction
 from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from . import crypto, totp
@@ -169,12 +170,33 @@ def alpaca_callback(request):
     return redirect("account")
 
 
+@sensitive_post_parameters("key_id", "secret_key")
+@login_required
+@require_POST
+def alpaca_paper_keys(request):
+    """Paper account only (docs/adr/0014). The keys are never put in the session, a message, a log or a page."""
+    try:
+        alpaca.connect_paper_keys(request.POST.get("key_id", ""), request.POST.get("secret_key", ""))
+        request.session["flash"] = "Your Alpaca paper account is connected."
+    except alpaca.ConnectError as e:
+        AuditEvent.objects.create(kind="alpaca_connect_failed")
+        request.session["flash"] = str(e)
+    return redirect("account")
+
+
 @login_required
 @require_POST
 def alpaca_disconnect(request):
+    used_keys = "key_id" in (alpaca.stored() or {})
     removed = token_store.delete("alpaca")
-    request.session["flash"] = ("Alpaca is disconnected here. To cut it off completely, also remove Spare Change "
-                                "under Connected apps in your Alpaca dashboard." if removed else "Alpaca was not connected.")
+    if not removed:
+        message = "Alpaca was not connected."
+    elif used_keys:
+        message = "Alpaca is disconnected here. To cut it off completely, also delete the API keys in your Alpaca dashboard."
+    else:
+        message = ("Alpaca is disconnected here. To cut it off completely, also remove Spare Change "
+                   "under Connected apps in your Alpaca dashboard.")
+    request.session["flash"] = message
     return redirect("account")
 
 

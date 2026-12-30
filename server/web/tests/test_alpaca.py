@@ -228,6 +228,105 @@ class ReadOnly(TestCase):
         self.assertFalse(hasattr(alpaca.ReadOnlyAlpaca("tok", "paper"), "submit_notional_buy"))
 
 
+@override_settings(ALPACA_ENV="paper")
+class PaperKeys(TestCase):
+    """docs/adr/0014: a paper account connected with its own API keys."""
+    KEY, SECRET_KEY = "PKTESTTESTTESTTEST12", "abcdEFGHijklMNOPqrstUVWXyz0123456789abcd"
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user("owner", password="a long passphrase 123")
+        self.c = Client()
+        self.c.force_login(self.user)
+        self.fake = FakeAlpaca()
+        for name, value in (("TRANSPORT", self.fake), ("SLEEP", lambda seconds: None)):
+            self.addCleanup(setattr, alpaca, name, getattr(alpaca, name))
+            setattr(alpaca, name, value)
+
+    def send(self, **changes):
+        return self.c.post("/connect/alpaca/paper-keys", {"key_id": self.KEY, "secret_key": self.SECRET_KEY, **changes})
+
+    def test_connects_on_the_paper_address_and_never_shows_or_logs_the_keys(self):
+        self.assertEqual(self.send(key_id=f"  {self.KEY}\n")["Location"], "/account/")
+        _, url, headers, _ = self.fake.calls[0]
+        self.assertEqual(url, "https://paper-api.alpaca.markets/v2/account")
+        self.assertEqual((headers["APCA-API-KEY-ID"], headers["APCA-API-SECRET-KEY"]), (self.KEY, self.SECRET_KEY))
+        self.assertNotIn("Authorization", headers)
+        page = self.c.get("/account/")
+        self.assertContains(page, "paper account is connected")
+        self.assertContains(page, "$250.75")
+        stored = bytes(StoredToken.objects.get(name="alpaca").ciphertext)
+        for text in (self.KEY, self.SECRET_KEY):
+            self.assertNotContains(page, text)
+            self.assertNotIn(text.encode(), stored)
+            self.assertNotIn(text, json.dumps(dict(self.c.session)))
+            self.assertFalse(AuditEvent.objects.filter(detail__contains=text).exists())
+        self.assertTrue(all(c[1].startswith("https://paper-api.alpaca.markets/") for c in self.fake.calls))
+
+    def test_a_live_server_refuses_keys_and_hides_the_form(self):
+        with override_settings(ALPACA_ENV="live"):
+            self.assertNotContains(self.c.get("/account/"), "paper-keys")
+            self.send()
+        self.assertIsNone(tokens.get("alpaca"))
+        self.assertEqual(self.fake.calls, [])
+
+    def test_stored_keys_marked_live_are_not_a_connection(self):
+        tokens.put("alpaca", json.dumps({"key_id": self.KEY, "secret_key": self.SECRET_KEY, "env": "live"}))
+        self.assertIsNone(alpaca.stored())
+
+    def test_a_paper_connection_stays_paper_when_the_server_switches_to_live(self):
+        self.send()
+        with override_settings(ALPACA_ENV="live"):
+            page = self.c.get("/account/")
+        self.assertContains(page, '<p class="stat-value">Paper</p>')
+        self.assertTrue(all(c[1].startswith("https://paper-api.alpaca.markets/") for c in self.fake.calls))
+
+    def test_a_failed_attempt_keeps_the_existing_connection(self):
+        self.send()
+        before = tokens.get("alpaca")
+        self.fake.account_reply = (401, {})
+        self.send(key_id="PKANOTHERKEY1234")
+        self.send(key_id="bad key")
+        self.assertEqual(tokens.get("alpaca"), before)
+
+    def test_a_record_with_both_a_token_and_keys_sends_nothing(self):
+        tokens.put("alpaca", json.dumps({"token": TOKEN, "key_id": self.KEY, "secret_key": self.SECRET_KEY, "env": "live"}))
+        self.assertEqual(self.c.get("/account/").status_code, 200)
+        self.assertEqual(self.fake.calls, [])
+
+    def test_bad_input_and_refused_keys_store_nothing(self):
+        for changes in ({"key_id": ""}, {"secret_key": ""}, {"key_id": "has space in"}, {"secret_key": "a\r\nX-Evil: 1234"},
+                        {"key_id": "A" * 129}):
+            with self.subTest(changes=changes):
+                self.assertEqual(self.send(**changes).status_code, 302)
+                self.assertIsNone(tokens.get("alpaca"))
+        self.assertEqual(self.fake.calls, [])
+        for reply, says in (((401, {"message": "unauthorized"}), "did not accept those keys"),
+                            ((200, ["odd"]), "could not be checked"), (NetworkError("down"), "could not be checked")):
+            with self.subTest(says=says):
+                self.fake.account_reply = reply
+                self.assertContains(self.c.get(self.send()["Location"]), says)
+                self.assertIsNone(tokens.get("alpaca"))
+
+    def test_needs_post_sign_in_and_a_csrf_token(self):
+        self.assertEqual(self.c.get("/connect/alpaca/paper-keys").status_code, 405)
+        data = {"key_id": self.KEY, "secret_key": self.SECRET_KEY}
+        self.assertTrue(Client().post("/connect/alpaca/paper-keys", data)["Location"].startswith("/signin/"))
+        strict = Client(enforce_csrf_checks=True)
+        strict.force_login(self.user)
+        self.assertEqual(strict.post("/connect/alpaca/paper-keys", data).status_code, 403)
+        self.assertIsNone(tokens.get("alpaca"))
+
+    def test_refused_later_and_disconnect_both_remove_the_keys(self):
+        self.send()
+        self.fake.account_reply = (401, {})
+        self.assertContains(self.c.get("/account/"), "no longer accepts")
+        self.assertIsNone(tokens.get("alpaca"))
+        self.fake.account_reply = (200, {"status": "ACTIVE", "cash": "1.00"})
+        self.send()
+        self.assertContains(self.c.get(self.c.post("/connect/alpaca/disconnect")["Location"]), "delete the API keys")
+        self.assertIsNone(tokens.get("alpaca"))
+
+
 class NotConfigured(TestCase):
     def test_connect_says_not_set_up(self):
         user = get_user_model().objects.create_user("owner", password="a long passphrase 123")

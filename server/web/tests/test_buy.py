@@ -21,11 +21,12 @@ TARGETS = {"VTI": 0.35, "VXUS": 0.20, "BND": 0.20, "SGOV": 0.15, "VNQ": 0.10}
 
 class FakeAlpaca:
     def __init__(self):
-        self.calls = []
+        self.calls, self.hosts = [], set()
         self.account = (200, {"status": "ACTIVE", "cash": "500.00"})
 
     def __call__(self, method, url, headers, body):
         path = url.split("alpaca.markets", 1)[1].split("?", 1)[0]
+        self.hosts.add(url.split("/")[2])
         self.calls.append((method, path, headers, body))
         if method == "POST" and path == "/v2/orders":
             data = json.loads(body)
@@ -96,6 +97,22 @@ class Buy(TestCase):
         self.assertEqual(self.alp.orders(), [])
         self.assertTrue(AuditEvent.objects.filter(kind="buy_dry_run").exists())
         self.assertIn("dry run", self.mail[-1]["Subject"])
+
+    def test_paper_keys_plan_a_dry_run_but_can_never_place_real_orders(self):
+        tokens.put("alpaca", json.dumps({"key_id": "PKTEST1234", "secret_key": "secret1234", "env": "paper"}))
+        self.two_dry_run_days()
+        self.assertEqual(self.alp.calls[-1][2]["APCA-API-KEY-ID"], "PKTEST1234")
+        self.assertNotIn("api.alpaca.markets", self.alp.hosts)
+        self.assertIn("paper-api.alpaca.markets", self.alp.hosts)
+        self.assertEqual(buy.dry_runs_with_plan(), 2)
+        self.assertIn("paper account", buy.set_live("turn on real orders"))
+        row = buy.switch()
+        row.live = True  # even if the switch were somehow on
+        row.save()
+        AuditEvent.objects.create(kind="live_on")
+        self.assertFalse(buy.is_live())
+        self.assertEqual(buy.run(MONDAY)["status"], "dry_run")
+        self.assertEqual(self.alp.orders(), [])
 
     def test_config_cannot_switch_off_dry_run_without_the_live_switch(self):
         (State(self.dir).config_path).write_text("dry_run = false\nalpaca_env = \"live\"\n", encoding="utf-8")

@@ -10,6 +10,7 @@ urlpatterns = [
     path("account/", views.account, name="account"),
     path("connect/alpaca/", views.alpaca_connect, name="alpaca_connect"),
     path("connect/alpaca/callback", views.alpaca_callback, name="alpaca_callback"),
+    path("connect/alpaca/paper-keys", views.alpaca_paper_keys, name="alpaca_paper_keys"),
     path("connect/alpaca/disconnect", views.alpaca_disconnect, name="alpaca_disconnect"),
     path("bank/", views.bank_page, name="bank"),
     path("connect/bank/link-token", views.bank_link_token, name="bank_link_token"),

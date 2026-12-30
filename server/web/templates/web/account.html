@@ -4,12 +4,12 @@
 <div class="page">
   <div class="page-head">
     <h1 id="page-title">Alpaca</h1>
-    <p class="page-sub">Your brokerage account, read through Alpaca Connect. This page never places orders.</p>
+    <p class="page-sub">Your brokerage account, as Alpaca reports it. This page never places orders.</p>
   </div>
   {% if message %}<div class="notice notice-ink" role="status"><div class="notice-body"><p class="notice-title">{{ message }}</p></div></div>{% endif %}
   {% if info.connected %}
     <div class="stats" role="group" aria-label="Account">
-      <div class="sheet stat"><p class="stat-label">Account</p><p class="stat-value">{% if env == "live" %}Live{% else %}Paper{% endif %}</p><p class="stat-note">{% if info.unreachable %}Alpaca could not be reached just now{% else %}Status: {{ info.status }}{% if info.blocked %}, trading blocked{% endif %}{% endif %}</p></div>
+      <div class="sheet stat"><p class="stat-label">Account</p><p class="stat-value">{% if info.env == "live" %}Live{% else %}Paper{% endif %}</p><p class="stat-note">{% if info.unreachable %}Alpaca could not be reached just now{% else %}Status: {{ info.status }}{% if info.blocked %}, trading blocked{% endif %}{% endif %}</p></div>
       <div class="sheet stat"><p class="stat-label">Cash</p><p class="stat-value">{{ info.cash|default:"Unknown" }}</p><p class="stat-note">Cash, not buying power</p></div>
       <div class="sheet stat"><p class="stat-label">Positions</p><p class="stat-value">{{ info.position_rows|length|default:"0" }}</p><p class="stat-note">Market value from Alpaca</p></div>
     </div>
@@ -31,6 +31,15 @@
         <p class="muted">Not set up on this server yet: the Alpaca app's client id, secret and return address are missing.</p>
       {% endif %}
     </section>
+    {% if env == "paper" %}
+    <form class="sheet" method="post" action="/connect/alpaca/paper-keys" autocomplete="off">{% csrf_token %}
+      <h2>Or use your paper account's API keys</h2>
+      <p>In Alpaca, switch to your paper account and generate API keys. The app checks them with Alpaca, then stores them encrypted. Keys for a live account are refused.</p>
+      <p><label for="key_id">Key</label><br><input class="pct-field field-wide" id="key_id" name="key_id" type="password" autocomplete="off" maxlength="128" required></p>
+      <p><label for="secret_key">Secret</label><br><input class="pct-field field-wide" id="secret_key" name="secret_key" type="password" autocomplete="off" maxlength="128" required></p>
+      <button class="btn" type="submit">Connect paper account</button>
+    </form>
+    {% endif %}
   {% endif %}
   <p><a href="/#/setup">Back to Setup</a></p>
 </div>

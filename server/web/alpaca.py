@@ -4,6 +4,9 @@ Connect: a POST from a signed-in session makes a single-use random `state`, keep
 time, and redirects to Alpaca. Callback: the `state` must match (constant-time) and be under 10 minutes old;
 then the code is exchanged server-side (the client secret never reaches the browser), the token is tried on
 GET /v2/account, and only then stored, encrypted, with the environment it is for.
+
+Paper keys (docs/adr/0014): while Connect is unavailable, a paper account can be connected with its own API keys.
+They are tried on the paper address first, stored encrypted the same way, and never accepted for a live account.
 """
 from __future__ import annotations
 
@@ -28,6 +31,7 @@ SCOPE = "trading"
 STATE_TTL_S = 600
 SESSION_KEY = "alpaca_oauth"
 TOKEN_RE = re.compile(r"[A-Za-z0-9._~+/=-]{1,4096}")  # RFC 6750 bearer token characters
+KEY_RE = re.compile(r"[A-Za-z0-9]{8,128}")  # an Alpaca API key id or secret
 TRANSPORT = make_transport(timeout=15)  # tests replace this
 SLEEP = time.sleep                      # retry back-off; tests replace this
 
@@ -93,9 +97,9 @@ class ReadOnlyAlpaca:
     """The only Alpaca handle the app has until the dry-run and live switch exist (ADR 0012 phase 5): it can
     read the account and positions and nothing else. A test fails if app code calls the order method."""
 
-    def __init__(self, token: str, env: str):
-        self._b = AlpacaBroker(oauth_token=token, env=env, allow_live=env == "live", transport=TRANSPORT,
-                               sleep=lambda seconds: SLEEP(seconds))
+    def __init__(self, token: str | None, env: str, key_id: str = "", secret_key: str = ""):
+        self._b = AlpacaBroker(oauth_token=token, key_id=key_id, secret_key=secret_key, env=env,
+                               allow_live=env == "live", transport=TRANSPORT, sleep=lambda seconds: SLEEP(seconds))
 
     def account(self) -> dict:
         data = self._b.account()
@@ -123,13 +127,38 @@ def finish(session, state: str, code: str) -> dict:
     return account
 
 
+def connect_paper_keys(key_id: str, secret_key: str) -> None:
+    """Connect a paper account with its own API keys. Nothing is stored unless Alpaca's paper address accepts them."""
+    if settings.ALPACA_ENV != "paper":
+        raise ConnectError("API keys are for a paper account only. This server is set to live.")
+    key_id, secret_key = key_id.strip(), secret_key.strip()
+    if not KEY_RE.fullmatch(key_id) or not KEY_RE.fullmatch(secret_key):
+        raise ConnectError("Those do not look like Alpaca keys. Copy the key and the secret again.")
+    try:
+        account = ReadOnlyAlpaca(None, "paper", key_id, secret_key).account()
+    except BrokerAuthError as e:
+        raise ConnectError("Alpaca did not accept those keys. Check that they are from your paper account.") from e
+    except (BrokerError, ValueError, TypeError, AttributeError) as e:
+        raise ConnectError("Alpaca could not be checked just now. Nothing was saved. Try again in a minute.") from e
+    tokens.put("alpaca", json.dumps({"key_id": key_id, "secret_key": secret_key, "env": "paper"}))
+    AuditEvent.objects.create(kind="alpaca_account", detail=f"paper keys, status {str(account.get('status', '?'))[:20]}")
+
+
+def _usable(data) -> bool:
+    if not isinstance(data, dict):
+        return False
+    if data.get("token"):
+        return data.get("env") in ("paper", "live")
+    return data.get("env") == "paper" and bool(data.get("key_id") and data.get("secret_key"))  # keys: never live
+
+
 def stored() -> dict | None:
     try:
         raw = tokens.get("alpaca")
         data = None if raw is None else json.loads(raw)
     except Exception:  # undecryptable (key changed) or corrupt: treat as not connected; the owner reconnects
         return None
-    return data if isinstance(data, dict) and data.get("env") in ("paper", "live") and data.get("token") else None
+    return data if _usable(data) else None
 
 
 def summary() -> dict:
@@ -138,7 +167,7 @@ def summary() -> dict:
     if conn is None:
         return {"connected": False}
     try:
-        b = broker(conn["token"], conn["env"])
+        b = ReadOnlyAlpaca(conn.get("token"), conn["env"], conn.get("key_id", ""), conn.get("secret_key", ""))
         account = b.account()
         positions = b.positions_cents()
     except BrokerAuthError:
